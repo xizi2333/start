@@ -265,7 +265,7 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
 
 async function api(request: Request, env: Env, path: string): Promise<Response> {
   if (path === "/api/public/navigation" && request.method === "GET") {
-    return json(await allNavigation(env, true), { headers: { "cache-control": "public, max-age=60, s-maxage=300, stale-while-revalidate=300" } });
+    return json(await allNavigation(env, true), { headers: { "cache-control": "no-store" } });
   }
   if (path.startsWith("/api/auth/")) return authApi(request, env, path);
   if (path.startsWith("/api/admin/")) return adminApi(request, env, path);

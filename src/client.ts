@@ -141,6 +141,9 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
   const categoryEntries = category ? navigation.entries.filter((entry) => entry.categoryId === category.id) : [];
   const subcategories = category ? navigation.subcategories.filter((subcategory) => subcategory.categoryId === category.id) : [];
   if (state.selectedSubcategory !== null && !subcategories.some((subcategory) => subcategory.name === state.selectedSubcategory)) state.selectedSubcategory = null;
+  if (state.selectedSubcategory === null && !categoryEntries.some((entry) => entry.subcategory === null) && subcategories.length) {
+    state.selectedSubcategory = subcategories[0].name;
+  }
   const entries = state.selectedSubcategory === null
     ? categoryEntries.filter((entry) => entry.subcategory === null)
     : categoryEntries.filter((entry) => entry.subcategory === state.selectedSubcategory);
