@@ -140,8 +140,10 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
   const category = selectedCategory(navigation);
   const categoryEntries = category ? navigation.entries.filter((entry) => entry.categoryId === category.id) : [];
   const subcategories = category ? navigation.subcategories.filter((subcategory) => subcategory.categoryId === category.id) : [];
-  if (!state.selectedSubcategory || !subcategories.some((subcategory) => subcategory.name === state.selectedSubcategory)) state.selectedSubcategory = subcategories[0]?.name ?? null;
-  const entries = state.selectedSubcategory ? categoryEntries.filter((entry) => entry.subcategory === state.selectedSubcategory) : categoryEntries;
+  if (state.selectedSubcategory !== null && !subcategories.some((subcategory) => subcategory.name === state.selectedSubcategory)) state.selectedSubcategory = null;
+  const entries = state.selectedSubcategory === null
+    ? categoryEntries.filter((entry) => entry.subcategory === null)
+    : categoryEntries.filter((entry) => entry.subcategory === state.selectedSubcategory);
   const empty = category
     ? `<div class="empty-state"><h2>${escape(category.name)} 还没有站点</h2><p>${state.isManaging ? "添加一个站点，让这个分类更有用。" : "管理员暂未在这个分类添加可见内容。"}</p>${state.isManaging ? actionButton("添加站点", "new-entry", undefined, "", "primary-button") : ""}</div>`
     : `<div class="empty-state"><h2>${admin ? "开始整理你的导航" : "公开导航尚未添加内容"}</h2><p>${admin ? "新建分类后，就能在这里快速访问常用站点。" : "管理员可在后台将需要分享的站点设为公开。"}</p>${state.isManaging ? actionButton("新建分类", "new-category", undefined, "", "primary-button") : ""}</div>`;
@@ -187,10 +189,9 @@ function categoryForm(): string {
   return modalShell(category ? "编辑分类" : "新建分类", `<form id="category-form" class="stack-form"><label>分类名称<input name="name" required maxlength="80" value="${escape(category?.name)}" autofocus /></label><label>访客可见性<select name="visibility"><option value="private" ${category?.visibility !== "public" ? "selected" : ""}>私密</option><option value="public" ${category?.visibility === "public" ? "selected" : ""}>公开</option></select></label><p class="form-hint">只有公开分类及其中的公开站点会出现在访客页。</p><div class="form-actions"><button class="primary-button" type="submit">${category ? "保存分类" : "创建分类"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
 }
 
-function subcategoryOptions(categoryId: number | undefined, selected: string | null | undefined, allowUncategorized = false): string {
+function subcategoryOptions(categoryId: number | undefined, selected: string | null | undefined): string {
   const subcategories = state.navigation?.subcategories.filter((subcategory) => subcategory.categoryId === categoryId) ?? [];
-  if (!subcategories.length) return allowUncategorized ? `<option value="" selected>未分类</option>` : `<option value="" selected disabled>请先新建子分类</option>`;
-  return `${allowUncategorized && !selected ? `<option value="" selected>未分类</option>` : ""}${subcategories.map((subcategory) => `<option value="${escape(subcategory.name)}" ${subcategory.name === selected ? "selected" : ""}>${escape(subcategory.name)}</option>`).join("")}`;
+  return `<option value="" ${!selected ? "selected" : ""}>不选择子分类</option>${subcategories.map((subcategory) => `<option value="${escape(subcategory.name)}" ${subcategory.name === selected ? "selected" : ""}>${escape(subcategory.name)}</option>`).join("")}`;
 }
 
 const emojiOptions = ["⭐", "✨", "💫", "🔥", "⚡", "🚀", "💡", "📚", "🛠️", "⚙️", "🎨", "🎮", "🎵", "🎬", "🧠", "📝", "💬", "📦", "🛒", "🧭", "🔒", "🔑", "☁️", "🌐", "📱", "💻", "🖥️", "⌨️", "🖱️", "📷", "🎁", "🧩", "🗂️", "📊", "💰", "🏠", "✈️", "🍀", "🌱", "🌈", "🐳", "🐱", "🐶", "🦊", "☕", "🍜", "🍎", "🌙", "☀️", "❤️", "✅", "📌", "🔗", "🪄", "🛰️", "🧪", "🔬", "🧰", "🗃️", "📖", "🎯", "🏆", "🧷", "📍", "🗒️", "📁", "🧾", "🪙", "💳", "📈", "📉", "🗓️", "⏰", "🧑‍💻", "🤖", "👾", "🕹️", "🎧", "🎤", "📺", "🧯", "🛡️", "🔧", "🔨", "🪴", "🌻", "🍕", "🍰", "🍵", "🧃"];
@@ -211,7 +212,7 @@ function entryForm(categories: Category[]): string {
   const entry = state.editingEntry;
   const categoryId = entry?.categoryId ?? state.selectedCategory ?? categories[0]?.id;
   const subcategory = entry?.subcategory ?? state.selectedSubcategory;
-  return modalShell(entry ? "编辑站点" : "添加站点", `<form id="entry-form" class="stack-form"><label class="sr-only" for="entry-category">分类</label><select id="entry-category" name="categoryId" required>${categories.map((category) => `<option value="${category.id}" ${category.id === categoryId ? "selected" : ""}>${escape(category.name)}</option>`).join("")}</select><div class="form-two entry-primary-row"><label>站点名称<input name="title" required maxlength="120" value="${escape(entry?.title)}" autofocus /></label><label>图标${iconPicker(entry?.icon)}</label></div><label>链接 URL<input id="entry-url" name="url" required type="url" maxlength="2000" value="${escape(entry?.url)}" /></label><div class="form-two"><label>子分类<select id="entry-subcategory" name="subcategory" required>${subcategoryOptions(categoryId, subcategory, Boolean(entry && entry.subcategory === null))}</select></label><label>签到间隔（天）<input name="reminderIntervalDays" type="number" min="1" max="3660" value="${escape(entry?.reminderIntervalDays)}" /></label></div><div class="form-two form-notes"><label>公开备注<textarea name="note" maxlength="500" rows="2">${escape(entry?.note)}</textarea></label><label>私密备注<textarea name="privateNote" maxlength="500" rows="2">${escape(entry?.privateNote)}</textarea></label></div><label>访客可见性<select name="visibility"><option value="private" ${entry?.visibility !== "public" ? "selected" : ""}>私密</option><option value="public" ${entry?.visibility === "public" ? "selected" : ""}>公开</option></select></label><div class="form-actions"><button class="primary-button" type="submit">${entry ? "保存站点" : "添加站点"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
+  return modalShell(entry ? "编辑站点" : "添加站点", `<form id="entry-form" class="stack-form"><label class="sr-only" for="entry-category">分类</label><select id="entry-category" name="categoryId" required>${categories.map((category) => `<option value="${category.id}" ${category.id === categoryId ? "selected" : ""}>${escape(category.name)}</option>`).join("")}</select><div class="form-two entry-primary-row"><label>站点名称<input name="title" required maxlength="120" value="${escape(entry?.title)}" autofocus /></label><label>图标${iconPicker(entry?.icon)}</label></div><label>链接 URL<input id="entry-url" name="url" required type="url" maxlength="2000" value="${escape(entry?.url)}" /></label><div class="form-two"><label>子分类<select id="entry-subcategory" name="subcategory">${subcategoryOptions(categoryId, subcategory)}</select></label><label>签到间隔（天）<input name="reminderIntervalDays" type="number" min="1" max="3660" value="${escape(entry?.reminderIntervalDays)}" /></label></div><div class="form-two form-notes"><label>公开备注<textarea name="note" maxlength="500" rows="2">${escape(entry?.note)}</textarea></label><label>私密备注<textarea name="privateNote" maxlength="500" rows="2">${escape(entry?.privateNote)}</textarea></label></div><label>访客可见性<select name="visibility"><option value="private" ${entry?.visibility !== "public" ? "selected" : ""}>私密</option><option value="public" ${entry?.visibility === "public" ? "selected" : ""}>公开</option></select></label><div class="form-actions"><button class="primary-button" type="submit">${entry ? "保存站点" : "添加站点"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
 }
 
 function subcategoryForm(): string {
@@ -327,12 +328,23 @@ function bindNavigationEvents(admin: boolean) {
     else renderPublicView();
   }));
   if (admin && state.isManaging) bindDragSorting();
-  app.querySelector<HTMLDivElement>(".modal-backdrop")?.addEventListener("click", (event) => {
-    if (event.target === event.currentTarget) {
-      state.modal = null;
-      renderAdminView();
-    }
-  });
+  const backdrop = app.querySelector<HTMLDivElement>(".modal-backdrop");
+  if (backdrop) {
+    let startedOnBackdrop = false;
+    backdrop.addEventListener("pointerdown", (event) => {
+      startedOnBackdrop = event.target === backdrop;
+    });
+    backdrop.addEventListener("pointercancel", () => {
+      startedOnBackdrop = false;
+    });
+    backdrop.addEventListener("click", (event) => {
+      if (startedOnBackdrop && event.target === backdrop) {
+        state.modal = null;
+        renderAdminView();
+      }
+      startedOnBackdrop = false;
+    });
+  }
 }
 
 type DraggedItem = { kind: "category" | "entry"; id: number; categoryId?: number; element: HTMLElement };
@@ -372,7 +384,13 @@ function orderedIdsFromDom(dragged: DraggedItem): number[] {
     .filter((node): node is HTMLElement => node instanceof HTMLElement && node.dataset.dragKind === dragged.kind)
     .filter((node) => dragged.kind !== "entry" || Number(node.dataset.dragCategoryId) === dragged.categoryId)
     .map((node) => Number(node.dataset.dragId));
-  if (dragged.kind === "category" || !state.selectedSubcategory) return visible;
+  if (dragged.kind === "category") return visible;
+  if (state.selectedSubcategory === null) {
+    const uncategorizedIds = [...visible];
+    return navigation.entries
+      .filter((entry) => entry.categoryId === dragged.categoryId)
+      .map((entry) => entry.subcategory === null ? uncategorizedIds.shift() ?? entry.id : entry.id);
+  }
   const selectedIds = [...visible];
   return navigation.entries
     .filter((entry) => entry.categoryId === dragged.categoryId)
