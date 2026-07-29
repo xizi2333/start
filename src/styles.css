@@ -156,7 +156,8 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 .form-actions { display: flex; flex-wrap: wrap; gap: 9px; padding-top: 4px; }
 .reminder-list { display: grid; gap: 10px; }
 .reminder-item { display: grid; grid-template-columns: 42px 1fr auto; align-items: center; gap: 12px; padding: 12px; border: 1px solid #dce6f2; border-radius: 14px; background: #fbfcff; }
-.reminder-icon { display: grid; width: 42px; height: 42px; place-items: center; border-radius: 12px; background: #eef4ff; font-size: 21px; }
+.reminder-icon { display: grid; width: 42px; height: 42px; place-items: center; overflow: hidden; border-radius: 12px; background: #eef4ff; font-size: 21px; }
+.reminder-icon img { width: 28px; height: 28px; object-fit: contain; }
 .reminder-item strong { color: #30415b; font-size: 14px; }
 .reminder-item p { margin: 3px 0; color: #7a899e; font-size: 12px; }
 .reminder-item a { color: #346dc8; font-size: 12px; font-weight: 700; text-decoration: none; }

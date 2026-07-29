@@ -106,6 +106,13 @@ function cardIcon(entry: Entry): string {
   return `<span class="card-icon" aria-hidden="true">${escape(customIcon)}</span>`;
 }
 
+function reminderIcon(entry: Entry): string {
+  const customIcon = entry.icon.trim();
+  const imageUrl = /^https?:\/\//i.test(customIcon) ? customIcon : customIcon ? "" : iconFromLink(entry.url);
+  if (imageUrl) return `<img src="${escape(imageUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" />`;
+  return escape(decodeLegacyEmoji(customIcon));
+}
+
 function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string {
   const meta = entry.note;
   const privateNote = showPrivateNote ? entry.privateNote : null;
@@ -280,7 +287,7 @@ function remindersModal(): string {
   const content = state.reminders.length
     ? `<div class="reminder-list">${state.reminders.map((reminder) => {
       const due = reminder.nextReminderAt ? new Date(reminder.nextReminderAt).toLocaleDateString("zh-CN", { month: "short", day: "numeric" }) : "今天";
-      return `<article class="reminder-item"><span class="reminder-icon">${escape(reminder.icon)}</span><div><strong>${escape(reminder.title)}</strong><p>${escape(reminder.categoryName)} · ${due}</p><a href="${escape(reminder.url)}" target="_blank" rel="noopener noreferrer">打开站点 ↗</a></div>${actionButton("完成签到", "check-in", reminder.id, "", "primary-button compact")}</article>`;
+      return `<article class="reminder-item"><span class="reminder-icon">${reminderIcon(reminder)}</span><div><strong>${escape(reminder.title)}</strong><p>${escape(reminder.categoryName)} · ${due}</p><a href="${escape(reminder.url)}" target="_blank" rel="noopener noreferrer">打开站点 ↗</a></div>${actionButton("完成签到", "check-in", reminder.id, "", "primary-button compact")}</article>`;
     }).join("")}</div>`
     : `<div class="reminder-empty"><span aria-hidden="true">✓</span><h3>暂时没有待签到项目</h3></div>`;
   return modalShell("待签到", content);
