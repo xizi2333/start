@@ -123,10 +123,10 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 .modal-close::before { content: "×"; font-size: 22px; font-weight: 400; }
 .stack-form { display: grid; gap: 14px; }
 .form-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.reminder-interval-control { display: grid; grid-template-columns: minmax(0, 1fr) 72px 28px; align-items: center; gap: 6px; }
+.reminder-interval-control { display: grid; grid-template-columns: minmax(0, 1fr) 82px 23px; align-items: center; gap: 6px; }
 .reminder-interval-control input, .reminder-interval-control select { min-width: 0; }
-.reminder-interval-control select { padding-right: 23px; }
-.reminder-help { position: relative; width: 28px; min-height: 28px; display: grid; place-items: center; border: 1px solid #cbdcf1; border-radius: 50%; padding: 0; color: #416fae; background: #f4f8ff; font-size: 14px; font-weight: 800; line-height: 1; }
+.reminder-interval-control select { padding-left: 10px; padding-right: 22px; }
+.reminder-help { position: relative; width: 23px; min-height: 23px; display: grid; place-items: center; border: 1px solid #cbdcf1; border-radius: 50%; padding: 0; color: #416fae; background: #f4f8ff; font-size: 12px; font-weight: 800; line-height: 1; }
 .reminder-help::after { content: attr(data-tooltip); position: absolute; z-index: 4; top: calc(100% + 8px); right: 0; width: 220px; padding: 8px 10px; border-radius: 9px; color: #fff; background: #263b5c; box-shadow: 0 8px 18px #1829422b; font-size: 12px; font-weight: 600; line-height: 1.5; opacity: 0; pointer-events: none; text-align: left; transform: translateY(-3px); transition: opacity .16s ease, transform .16s ease; }
 .reminder-help:hover::after, .reminder-help:focus-visible::after { opacity: 1; transform: translateY(0); }
 .entry-primary-row { grid-template-columns: 250px minmax(150px, 1fr); }

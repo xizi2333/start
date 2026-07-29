@@ -204,22 +204,31 @@ function subcategoryOptions(categoryId: number | undefined, selected: string | n
   return `<option value="" ${!selected ? "selected" : ""}>不选择子分类</option>${subcategories.map((subcategory) => `<option value="${escape(subcategory.name)}" ${subcategory.name === selected ? "selected" : ""}>${escape(subcategory.name)}</option>`).join("")}`;
 }
 
-const legacyEmojiOptions = ["⭐", "✨", "💫", "🔥", "⚡", "🚀", "💡", "📚", "🛠️", "⚙️", "🎨", "🎮", "🎵", "🎬", "🧠", "📝", "💬", "📦", "🛒", "🧭", "🔒", "🔑", "☁️"];
 const newEmojiOptions = ["🌐", "📱", "💻", "🖥️", "⌨️", "🖱️", "📷", "🎁", "🧩", "🗂️", "📊", "💰", "🏠", "✈️", "🍀", "🌱", "🌈", "🐳", "🐱", "🐶", "🦊", "☕", "🍜", "🍎", "🌙", "☀️", "❤️", "✅", "📌", "🔗", "🪄", "🛰️", "🧪", "🔬", "🧰", "🗃️", "📖", "🎯", "🏆", "🧷", "📍", "🗒️", "📁", "🧾", "🪙", "💳", "📈", "📉", "🗓️", "⏰", "🧑‍💻", "🤖", "👾", "🕹️", "🎧", "🎤", "📺", "🧯", "🛡️", "🔧", "🔨", "🪴", "🌻", "🍕", "🍰", "🍵", "🧃"];
 const emojiPageSize = 32;
 
-function commonCategoryEmojiOptions(): string[] {
+function existingEmojiOptions(): { other: string[]; common: string[] } {
   const navigation = state.navigation;
-  const commonCategory = navigation?.categories.find((category) => category.name.trim() === "常用");
-  if (!navigation || !commonCategory) return [];
-  return navigation.entries
-    .filter((entry) => entry.categoryId === commonCategory.id)
-    .map((entry) => entry.icon.trim())
-    .filter((icon) => icon && !/^https?:\/\//i.test(icon));
+  if (!navigation) return { other: [], common: [] };
+  const categoryOrder = new Map(navigation.categories.map((category, index) => [category.id, index]));
+  const entries = [...navigation.entries].sort((left, right) => (
+    (categoryOrder.get(left.categoryId) ?? Number.MAX_SAFE_INTEGER) - (categoryOrder.get(right.categoryId) ?? Number.MAX_SAFE_INTEGER)
+    || left.sortOrder - right.sortOrder || left.id - right.id
+  ));
+  const commonCategory = navigation.categories.find((category) => category.name.trim() === "常用");
+  const other: string[] = [];
+  const common: string[] = [];
+  for (const entry of entries) {
+    const icon = entry.icon.trim();
+    if (!icon || /^https?:\/\//i.test(icon)) continue;
+    (entry.categoryId === commonCategory?.id ? common : other).push(icon);
+  }
+  return { other, common };
 }
 
 function emojiOptions(): string[] {
-  return [...new Set([...legacyEmojiOptions, ...commonCategoryEmojiOptions(), ...newEmojiOptions])];
+  const existing = existingEmojiOptions();
+  return [...new Set([...existing.other, ...existing.common, ...newEmojiOptions])];
 }
 
 function iconPreview(icon: string | null | undefined): string {
