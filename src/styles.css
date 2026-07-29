@@ -76,7 +76,7 @@ input:focus, select:focus, textarea:focus { border-color: #3b82f6; box-shadow: 0
 .visibility.public { color: #177352; background: #dff6ea; }
 .visibility.private { color: #63718a; background: #e9eef6; }
 
-.navigation-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(235px, 266px)); gap: 14px; }
+.navigation-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(224px, 252px)); justify-content: center; gap: 14px; }
 .nav-card { position: relative; min-height: 150px; overflow: hidden; border: 1px solid #dce5f2; border-radius: 18px; background: #fff; box-shadow: 0 10px 24px #253c570b; transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; }
 .nav-card:hover { transform: translateY(-4px); border-color: #b7cbed; box-shadow: 0 18px 32px #263c5a18; }
 .nav-card.is-managing { border-color: #b7cae9; }
@@ -84,14 +84,19 @@ input:focus, select:focus, textarea:focus { border-color: #3b82f6; box-shadow: 0
 .is-dragging { cursor: grabbing; opacity: .48; }
 .category-tab.is-drag-target, .nav-card.is-drag-target { border-color: #3978df; box-shadow: 0 0 0 3px #3b82f62b; }
 .nav-card.is-dragging { transform: scale(.98); }
-.nav-card-link { display: flex; min-height: 150px; flex-direction: column; padding: 18px; color: inherit; text-decoration: none; -webkit-user-drag: none; user-select: none; }
+.nav-card-link { display: flex; min-height: 150px; box-sizing: border-box; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 14px 16px; color: inherit; text-align: center; text-decoration: none; -webkit-user-drag: none; user-select: none; }
 .nav-card-link * { -webkit-user-drag: none; }
-.card-icon { display: grid; width: 47px; height: 47px; place-items: center; margin-bottom: auto; overflow: hidden; border-radius: 14px; background: linear-gradient(135deg, #edf5ff, #f6edff); font-size: 25px; }
-.card-icon img { width: 30px; height: 30px; object-fit: contain; }
-.card-content { display: grid; gap: 5px; min-width: 0; }
-.card-title { overflow: hidden; color: #24334c; font-size: 15px; letter-spacing: -.015em; text-overflow: ellipsis; white-space: nowrap; }
-.card-note { min-height: 18px; overflow: hidden; color: #728198; font-size: 12px; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
-.card-private-note { min-height: 18px; overflow: hidden; color: #805d9e; font-size: 12px; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
+.card-icon { display: grid; width: 58px; height: 58px; flex: 0 0 auto; place-items: center; overflow: hidden; border-radius: 18px; background: linear-gradient(135deg, #edf5ff, #f6edff); font-size: 30px; }
+.card-icon img { width: 38px; height: 38px; object-fit: contain; }
+.card-content { width: 100%; display: grid; grid-template-rows: 21px 18px; align-items: center; gap: 5px; min-width: 0; }
+.card-title { display: block; min-width: 0; overflow: hidden; color: #24334c; font-size: 15px; letter-spacing: -.015em; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.card-note-row { min-width: 0; min-height: 18px; display: flex; align-items: center; justify-content: center; gap: 10px; }
+.card-note-row.is-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.card-note, .card-private-note { min-width: 0; overflow: hidden; font-size: 12px; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
+.card-note { color: #728198; }
+.card-private-note { color: #805d9e; }
+.card-note-row.is-split .card-note { text-align: left; }
+.card-note-row.is-split .card-private-note { text-align: right; }
 .card-note.muted { color: #a1adbd; }
 .card-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-top: 1px solid #e2eaf5; background: #f9fbff; }
 .card-controls .visibility { margin-right: auto; }
@@ -170,7 +175,8 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
   .navigation-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .nav-card, .nav-card-link { min-height: 138px; }
   .nav-card-link { padding: 14px; }
-  .card-icon { width: 42px; height: 42px; border-radius: 13px; font-size: 22px; }
+  .card-icon { width: 50px; height: 50px; border-radius: 15px; font-size: 26px; }
+  .card-icon img { width: 32px; height: 32px; }
   .card-title { font-size: 14px; }
   .card-note { font-size: 11px; }
   .manage-toolbar { align-items: flex-start; flex-direction: column; }

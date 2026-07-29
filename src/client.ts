@@ -107,6 +107,9 @@ function cardIcon(entry: Entry): string {
 function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string {
   const meta = entry.note;
   const privateNote = showPrivateNote ? entry.privateNote : null;
+  const notes = meta && privateNote
+    ? `<span class="card-note-row is-split"><span class="card-note">${escape(meta)}</span><span class="card-private-note">私密：${escape(privateNote)}</span></span>`
+    : `<span class="card-note-row">${meta ? `<span class="card-note">${escape(meta)}</span>` : privateNote ? `<span class="card-private-note">私密：${escape(privateNote)}</span>` : ""}</span>`;
   const controls = managing
     ? `<div class="card-controls" aria-label="${escape(entry.title)} 的管理操作">
          <span class="visibility ${entry.visibility}">${entry.visibility === "public" ? "公开" : "私密"}</span>
@@ -117,7 +120,7 @@ function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string
   return `<article class="nav-card ${managing ? "is-managing is-draggable" : ""}"${managing ? ` draggable="true" data-drag-kind="entry" data-drag-id="${entry.id}" data-drag-category-id="${entry.categoryId}"` : ""}>
     <a class="nav-card-link" href="${escape(entry.url)}" target="_blank" rel="noopener noreferrer" draggable="false">
       ${cardIcon(entry)}
-      <span class="card-content"><strong class="card-title">${escape(entry.title)}</strong>${meta ? `<span class="card-note">${escape(meta)}</span>` : ""}${privateNote ? `<span class="card-private-note">私密：${escape(privateNote)}</span>` : ""}</span>
+      <span class="card-content"><strong class="card-title">${escape(entry.title)}</strong>${notes}</span>
     </a>
     ${controls}
   </article>`;
