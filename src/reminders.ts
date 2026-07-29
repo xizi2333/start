@@ -1,7 +1,14 @@
-export const DAY_MS = 86_400_000;
+import type { ReminderMode } from "./shared";
 
-export function nextReminderAfterCheckIn(now: number, intervalDays: number | null): number | null {
+export const DAY_MS = 86_400_000;
+const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1_000;
+
+export function nextReminderAfterCheckIn(now: number, intervalDays: number | null, mode: ReminderMode = "elapsed"): number | null {
   if (!intervalDays || intervalDays < 1) return null;
+  if (mode === "calendar") {
+    const beijing = new Date(now + BEIJING_OFFSET_MS);
+    return Date.UTC(beijing.getUTCFullYear(), beijing.getUTCMonth(), beijing.getUTCDate() + intervalDays) - BEIJING_OFFSET_MS;
+  }
   return now + intervalDays * DAY_MS;
 }
 

@@ -91,7 +91,7 @@ input:focus, select:focus, textarea:focus { border-color: #3b82f6; box-shadow: 0
 .card-content { width: 100%; display: grid; grid-template-rows: 21px 18px; align-items: center; gap: 5px; min-width: 0; }
 .card-title { display: block; min-width: 0; overflow: hidden; color: #24334c; font-size: 15px; letter-spacing: -.015em; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .card-note-row { min-width: 0; min-height: 18px; display: flex; align-items: center; justify-content: center; gap: 10px; }
-.card-note-row.is-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.card-note-row.is-split { width: min(100%, 188px); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); justify-self: center; }
 .card-note, .card-private-note { min-width: 0; overflow: hidden; font-size: 12px; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
 .card-note { color: #728198; }
 .card-private-note { color: #805d9e; }
@@ -154,7 +154,7 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 .reminder-item strong { color: #30415b; font-size: 14px; }
 .reminder-item p { margin: 3px 0; color: #7a899e; font-size: 12px; }
 .reminder-item a { color: #346dc8; font-size: 12px; font-weight: 700; text-decoration: none; }
-.reminder-empty { display: grid; justify-items: center; padding: 30px 15px 12px; color: #738298; text-align: center; }
+.reminder-empty { display: grid; justify-items: center; padding: 30px 15px 12px; margin-bottom: -12px; color: #738298; text-align: center; transform: translateY(-12px); }
 .reminder-empty span { display: grid; width: 45px; height: 45px; place-items: center; border-radius: 15px; color: #1e8a62; background: #e3f7ed; font-size: 21px; }
 .reminder-empty h3 { margin: 13px 0 5px; color: #35445e; font-size: 17px; }
 
@@ -191,7 +191,7 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
   .site-header nav { gap: 0; }
   .header-link { display: none; }
   .header-action { padding: 0 9px; }
-  .navigation-grid { grid-template-columns: 1fr; }
+  .navigation-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .nav-card, .nav-card-link { min-height: 142px; }
   .form-two { grid-template-columns: 1fr; }
   .emoji-picker-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }

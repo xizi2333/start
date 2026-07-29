@@ -1,6 +1,6 @@
 import { clearLoginAttempts, createSession, hasActiveSession, loginRateLimited, recordFailedLogin, revokeSession, validAdminPassword, type AuthConfig } from "./auth";
 import { isOverdue, nextReminderAfterCheckIn } from "./reminders";
-import type { Category, Entry, NavigationPayload, Reminder, Subcategory, Visibility } from "./shared";
+import type { Category, Entry, NavigationPayload, Reminder, ReminderMode, Subcategory, Visibility } from "./shared";
 
 export interface Env extends AuthConfig {
   DB: D1Database;
@@ -45,6 +45,7 @@ function entryFromRow(row: DbRow): Entry {
     ...privateNote,
     visibility: row.visibility as Visibility, sortOrder: Number(row.sort_order),
     reminderIntervalDays: numberValue(row.reminder_interval_days),
+    reminderMode: row.reminder_mode === "elapsed" ? "elapsed" : "calendar",
     nextReminderAt: numberValue(row.next_reminder_at), lastCheckedAt: numberValue(row.last_checked_at),
   };
 }
@@ -62,6 +63,10 @@ function text(value: unknown, limit = 200): string | null {
 
 function visibility(value: unknown): Visibility | null {
   return value === "public" || value === "private" ? value : null;
+}
+
+function reminderMode(value: unknown): ReminderMode | null {
+  return value === "calendar" || value === "elapsed" ? value : null;
 }
 
 function integer(value: unknown, min: number, max: number, nullable = false): number | null | undefined {
@@ -101,8 +106,8 @@ export async function allNavigation(env: Env, onlyPublic: boolean): Promise<Navi
     ? "SELECT id, name, sort_order, visibility FROM categories WHERE visibility = 'public' ORDER BY sort_order, id"
     : "SELECT id, name, sort_order, visibility FROM categories ORDER BY sort_order, id";
   const entrySql = onlyPublic
-    ? "SELECT e.id, e.category_id, e.subcategory, e.title, e.url, e.icon, e.note, e.visibility, e.sort_order, e.reminder_interval_days, e.next_reminder_at, e.last_checked_at FROM entries e JOIN categories c ON c.id = e.category_id WHERE e.visibility = 'public' AND c.visibility = 'public' ORDER BY e.category_id, e.sort_order, e.id"
-    : "SELECT id, category_id, subcategory, title, url, icon, note, private_note, visibility, sort_order, reminder_interval_days, next_reminder_at, last_checked_at FROM entries ORDER BY category_id, sort_order, id";
+    ? "SELECT e.id, e.category_id, e.subcategory, e.title, e.url, e.icon, e.note, e.visibility, e.sort_order, e.reminder_interval_days, e.reminder_mode, e.next_reminder_at, e.last_checked_at FROM entries e JOIN categories c ON c.id = e.category_id WHERE e.visibility = 'public' AND c.visibility = 'public' ORDER BY e.category_id, e.sort_order, e.id"
+    : "SELECT id, category_id, subcategory, title, url, icon, note, private_note, visibility, sort_order, reminder_interval_days, reminder_mode, next_reminder_at, last_checked_at FROM entries ORDER BY category_id, sort_order, id";
   const subcategorySql = onlyPublic
     ? "SELECT s.id, s.category_id, s.name, s.sort_order FROM subcategories s JOIN categories c ON c.id = s.category_id JOIN entries e ON e.category_id = s.category_id AND e.subcategory = s.name WHERE c.visibility = 'public' AND e.visibility = 'public' GROUP BY s.id, s.category_id, s.name, s.sort_order ORDER BY s.category_id, s.sort_order, s.id"
     : "SELECT id, category_id, name, sort_order FROM subcategories ORDER BY category_id, sort_order, id";
@@ -135,9 +140,9 @@ function entryValues(payload: Record<string, unknown>) {
   const note = payload.note === null || payload.note === "" ? null : text(payload.note, 500);
   const privateNote = payload.privateNote === null || payload.privateNote === "" ? null : text(payload.privateNote, 500);
   const subcategory = payload.subcategory === null || payload.subcategory === "" ? null : text(payload.subcategory, 80);
-  const state = visibility(payload.visibility); const interval = integer(payload.reminderIntervalDays, 1, 3660, true);
-  if (!categoryId || !title || !url || icon === null || !state || interval === undefined || (payload.note && !note) || (payload.privateNote && !privateNote) || (payload.subcategory && !subcategory)) return null;
-  return { categoryId, title, url, icon, note, privateNote, subcategory, state, interval };
+  const state = visibility(payload.visibility); const interval = integer(payload.reminderIntervalDays, 1, 3660, true); const mode = reminderMode(payload.reminderMode ?? "calendar");
+  if (!categoryId || !title || !url || icon === null || !state || interval === undefined || !mode || (payload.note && !note) || (payload.privateNote && !privateNote) || (payload.subcategory && !subcategory)) return null;
+  return { categoryId, title, url, icon, note, privateNote, subcategory, state, interval, mode };
 }
 
 async function ensureSubcategory(env: Env, categoryId: number, name: string | null, now: number) {
@@ -162,16 +167,16 @@ async function saveSubcategory(env: Env, payload: Record<string, unknown>): Prom
 async function saveEntry(env: Env, payload: Record<string, unknown>, id?: number): Promise<Response> {
   const value = entryValues(payload); if (!value) return error("站点信息无效。", 400);
   const now = Date.now();
-  const next = value.interval ? nextReminderAfterCheckIn(now, value.interval) : null;
+  const next = value.interval ? now : null;
   await ensureSubcategory(env, value.categoryId, value.subcategory, now);
   if (id) {
-    await env.DB.prepare("UPDATE entries SET category_id = ?, subcategory = ?, title = ?, url = ?, icon = ?, note = ?, private_note = ?, visibility = ?, reminder_interval_days = ?, next_reminder_at = CASE WHEN reminder_interval_days IS ? THEN next_reminder_at ELSE ? END, updated_at = ? WHERE id = ?")
-      .bind(value.categoryId, value.subcategory, value.title, value.url, value.icon, value.note, value.privateNote, value.state, value.interval, value.interval, next, now, id).run();
+    await env.DB.prepare("UPDATE entries SET category_id = ?, subcategory = ?, title = ?, url = ?, icon = ?, note = ?, private_note = ?, visibility = ?, reminder_interval_days = ?, reminder_mode = ?, next_reminder_at = CASE WHEN reminder_interval_days IS ? AND reminder_mode IS ? THEN next_reminder_at ELSE ? END, updated_at = ? WHERE id = ?")
+      .bind(value.categoryId, value.subcategory, value.title, value.url, value.icon, value.note, value.privateNote, value.state, value.interval, value.mode, value.interval, value.mode, next, now, id).run();
     return json({ ok: true });
   }
   const max = await env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) AS max FROM entries WHERE category_id = ?").bind(value.categoryId).first<DbRow>();
-  const result = await env.DB.prepare("INSERT INTO entries (category_id, subcategory, title, url, icon, note, private_note, visibility, sort_order, reminder_interval_days, next_reminder_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .bind(value.categoryId, value.subcategory, value.title, value.url, value.icon, value.note, value.privateNote, value.state, Number(max?.max ?? 0) + 1, value.interval, next, now, now).run();
+  const result = await env.DB.prepare("INSERT INTO entries (category_id, subcategory, title, url, icon, note, private_note, visibility, sort_order, reminder_interval_days, reminder_mode, next_reminder_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(value.categoryId, value.subcategory, value.title, value.url, value.icon, value.note, value.privateNote, value.state, Number(max?.max ?? 0) + 1, value.interval, value.mode, next, now, now).run();
   return json({ id: result.meta.last_row_id }, { status: 201 });
 }
 
@@ -201,7 +206,7 @@ async function adminApi(request: Request, env: Env, path: string): Promise<Respo
   if (path === "/api/admin/navigation" && request.method === "GET") return json(await allNavigation(env, false));
   if (path === "/api/admin/reminders" && request.method === "GET") {
     const now = Date.now();
-    const result = await env.DB.prepare("SELECT e.id, e.category_id, e.subcategory, e.title, e.url, e.icon, e.note, e.visibility, e.sort_order, e.reminder_interval_days, e.next_reminder_at, e.last_checked_at, c.name AS category_name FROM entries e JOIN categories c ON c.id = e.category_id WHERE e.next_reminder_at IS NOT NULL AND e.next_reminder_at <= ? ORDER BY e.next_reminder_at, e.id").bind(now).all<DbRow>();
+    const result = await env.DB.prepare("SELECT e.id, e.category_id, e.subcategory, e.title, e.url, e.icon, e.note, e.visibility, e.sort_order, e.reminder_interval_days, e.reminder_mode, e.next_reminder_at, e.last_checked_at, c.name AS category_name FROM entries e JOIN categories c ON c.id = e.category_id WHERE e.next_reminder_at IS NOT NULL AND e.next_reminder_at <= ? ORDER BY e.next_reminder_at, e.id").bind(now).all<DbRow>();
     const reminders: Reminder[] = result.results.map((row) => ({ ...entryFromRow(row), categoryName: String(row.category_name), overdue: isOverdue(numberValue(row.next_reminder_at), now) }));
     return json({ reminders });
   }
@@ -234,9 +239,9 @@ async function adminApi(request: Request, env: Env, path: string): Promise<Respo
     if (id && request.method === "PUT" && !action) return saveEntry(env, (await body(request)) ?? {}, id);
     if (id && request.method === "DELETE") { await env.DB.prepare("DELETE FROM entries WHERE id = ?").bind(id).run(); return json({ ok: true }); }
     if (id && action === "check-in" && request.method === "POST") {
-      const entry = await env.DB.prepare("SELECT reminder_interval_days FROM entries WHERE id = ?").bind(id).first<DbRow>();
+      const entry = await env.DB.prepare("SELECT reminder_interval_days, reminder_mode FROM entries WHERE id = ?").bind(id).first<DbRow>();
       if (!entry) return error("站点不存在。", 404);
-      const now = Date.now(); const next = nextReminderAfterCheckIn(now, numberValue(entry.reminder_interval_days));
+      const now = Date.now(); const next = nextReminderAfterCheckIn(now, numberValue(entry.reminder_interval_days), entry.reminder_mode === "elapsed" ? "elapsed" : "calendar");
       await env.DB.prepare("UPDATE entries SET last_checked_at = ?, next_reminder_at = ?, updated_at = ? WHERE id = ?").bind(now, next, now, id).run(); return json({ ok: true });
     }
   }

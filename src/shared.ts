@@ -1,4 +1,5 @@
 export type Visibility = "public" | "private";
+export type ReminderMode = "calendar" | "elapsed";
 
 export interface Category {
   id: number;
@@ -26,6 +27,7 @@ export interface Entry {
   visibility: Visibility;
   sortOrder: number;
   reminderIntervalDays: number | null;
+  reminderMode: ReminderMode;
   nextReminderAt: number | null;
   lastCheckedAt: number | null;
 }
