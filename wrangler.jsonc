@@ -1,6 +1,6 @@
 {
 	"$schema": "./node_modules/wrangler/config-schema.json",
-	"name": "personal-navigation",
+	"name": "start",
 	"main": "src/worker.ts",
 	"compatibility_date": "2026-07-27",
 	"preview_urls": false,
@@ -21,8 +21,8 @@
 	"d1_databases": [
 		{
 			"binding": "DB",
-			"database_name": "personal-navigation-db",
-			"database_id": "373111cd-767a-4b50-97bd-0b0b2bf187f7",
+			"database_name": "start",
+			"database_id": "d2824ae2-04e6-420d-a5cc-7aa566d90c31",
 			"migrations_dir": "migrations"
 		}
 	],
