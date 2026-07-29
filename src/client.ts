@@ -1,5 +1,5 @@
 import "./styles.css";
-import type { Category, Entry, NavigationPayload, Reminder } from "./shared";
+import type { Category, Entry, NavigationPayload, Reminder, Subcategory } from "./shared";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 
@@ -21,6 +21,7 @@ const state: {
   isManaging: boolean;
   modal: Modal;
   editingCategory: Category | null;
+  editingSubcategory: Subcategory | null;
   editingEntry: Entry | null;
 } = {
   publicNavigation: null,
@@ -32,6 +33,7 @@ const state: {
   isManaging: false,
   modal: null,
   editingCategory: null,
+  editingSubcategory: null,
   editingEntry: null,
 };
 
@@ -126,13 +128,16 @@ function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string
   </article>`;
 }
 
-function categoryTools(category: Category | undefined): string {
+function categoryTools(category: Category | undefined, subcategory: Subcategory | undefined): string {
   if (!state.isManaging) return "";
   if (!category) return `<div class="manage-toolbar"><p>从分类开始整理你的导航。</p>${actionButton("新建分类", "new-category", undefined, "", "primary-button")}</div>`;
   return `<div class="manage-toolbar">
     <div><span class="toolbar-label">正在管理</span><strong>${escape(category.name)}</strong><span class="visibility ${category.visibility}">${category.visibility === "public" ? "公开" : "私密"}</span></div>
     <div class="toolbar-actions">
       ${actionButton("添加站点", "new-entry", undefined, "", "primary-button")}
+      ${actionButton("新建分类", "new-category")}
+      ${actionButton("新建子分类", "new-subcategory")}
+      ${subcategory ? actionButton("编辑子分类", "edit-subcategory", subcategory.id) : ""}
       ${actionButton("编辑分类", "edit-category", category.id)}
       ${actionButton("删除分类", "delete-category", category.id, "", "danger-control")}
     </div>
@@ -150,23 +155,22 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
   const entries = state.selectedSubcategory === null
     ? categoryEntries.filter((entry) => entry.subcategory === null)
     : categoryEntries.filter((entry) => entry.subcategory === state.selectedSubcategory);
+  const activeSubcategory = subcategories.find((subcategory) => subcategory.name === state.selectedSubcategory);
   const empty = category
     ? `<div class="empty-state"><h2>${escape(category.name)} 还没有站点</h2><p>${state.isManaging ? "添加一个站点，让这个分类更有用。" : "管理员暂未在这个分类添加可见内容。"}</p>${state.isManaging ? actionButton("添加站点", "new-entry", undefined, "", "primary-button") : ""}</div>`
     : `<div class="empty-state"><h2>${admin ? "开始整理你的导航" : "公开导航尚未添加内容"}</h2><p>${admin ? "新建分类后，就能在这里快速访问常用站点。" : "管理员可在后台将需要分享的站点设为公开。"}</p>${state.isManaging ? actionButton("新建分类", "new-category", undefined, "", "primary-button") : ""}</div>`;
   const categoryTabs = navigation.categories.length
-    ? `<div class="tab-row"><div class="category-tabs" role="tablist" aria-label="导航分类">${navigation.categories.map((item) => `<button type="button" data-category="${item.id}" class="category-tab ${item.id === category?.id ? "active" : ""} ${state.isManaging ? "is-draggable" : ""}" role="tab" aria-selected="${item.id === category?.id}"${state.isManaging ? ` draggable="true" data-drag-kind="category" data-drag-id="${item.id}"` : ""}>${escape(item.name)}<span>${navigation.entries.filter((entry) => entry.categoryId === item.id).length}</span></button>`).join("")}</div>${admin && state.isManaging ? actionButton("新建分类", "new-category", undefined, "", "tab-add-button") : ""}</div>`
+    ? `<div class="tab-row"><div class="category-tabs" role="tablist" aria-label="导航分类">${navigation.categories.map((item) => `<button type="button" data-category="${item.id}" class="category-tab ${item.id === category?.id ? "active" : ""} ${state.isManaging ? "is-draggable" : ""}" role="tab" aria-selected="${item.id === category?.id}"${state.isManaging ? ` draggable="true" data-drag-kind="category" data-drag-id="${item.id}"` : ""}>${escape(item.name)}<span>${navigation.entries.filter((entry) => entry.categoryId === item.id).length}</span></button>`).join("")}</div></div>`
     : "";
   const subcategoryTabs = subcategories.length
-    ? `<div class="tab-row subcategory-row"><div class="subcategory-tabs" role="tablist" aria-label="子分类">${subcategories.map((subcategory) => `<button type="button" data-subcategory="${escape(subcategory.name)}" class="subcategory-tab ${state.selectedSubcategory === subcategory.name ? "active" : ""}" role="tab" aria-selected="${state.selectedSubcategory === subcategory.name}">${escape(subcategory.name)}</button>`).join("")}</div>${admin && state.isManaging ? actionButton("新建子分类", "new-subcategory", undefined, "", "tab-add-button") : ""}</div>`
-    : admin && state.isManaging && category
-      ? `<div class="tab-row subcategory-row"><div class="subcategory-tabs" aria-label="子分类"></div>${actionButton("新建子分类", "new-subcategory", undefined, "", "tab-add-button")}</div>`
-      : "";
+    ? `<div class="tab-row subcategory-row"><div class="subcategory-tabs" role="tablist" aria-label="子分类">${subcategories.map((subcategory) => `<button type="button" data-subcategory="${escape(subcategory.name)}" class="subcategory-tab ${state.selectedSubcategory === subcategory.name ? "active" : ""}" role="tab" aria-selected="${state.selectedSubcategory === subcategory.name}">${escape(subcategory.name)}</button>`).join("")}</div></div>`
+    : "";
 
   const content = admin || navigation.categories.length
     ? `<section class="content-section" aria-label="${admin ? "管理员导航" : "公开导航"}">
       ${categoryTabs}
       ${subcategoryTabs}
-      ${admin ? categoryTools(category) : ""}
+      ${admin ? categoryTools(category, activeSubcategory) : ""}
       <div class="navigation-grid">${entries.length ? entries.map((entry) => card(entry, state.isManaging, admin)).join("") : admin ? empty : ""}</div>
     </section>`
     : "";
@@ -200,8 +204,23 @@ function subcategoryOptions(categoryId: number | undefined, selected: string | n
   return `<option value="" ${!selected ? "selected" : ""}>不选择子分类</option>${subcategories.map((subcategory) => `<option value="${escape(subcategory.name)}" ${subcategory.name === selected ? "selected" : ""}>${escape(subcategory.name)}</option>`).join("")}`;
 }
 
-const emojiOptions = ["⭐", "✨", "💫", "🔥", "⚡", "🚀", "💡", "📚", "🛠️", "⚙️", "🎨", "🎮", "🎵", "🎬", "🧠", "📝", "💬", "📦", "🛒", "🧭", "🔒", "🔑", "☁️", "🌐", "📱", "💻", "🖥️", "⌨️", "🖱️", "📷", "🎁", "🧩", "🗂️", "📊", "💰", "🏠", "✈️", "🍀", "🌱", "🌈", "🐳", "🐱", "🐶", "🦊", "☕", "🍜", "🍎", "🌙", "☀️", "❤️", "✅", "📌", "🔗", "🪄", "🛰️", "🧪", "🔬", "🧰", "🗃️", "📖", "🎯", "🏆", "🧷", "📍", "🗒️", "📁", "🧾", "🪙", "💳", "📈", "📉", "🗓️", "⏰", "🧑‍💻", "🤖", "👾", "🕹️", "🎧", "🎤", "📺", "🧯", "🛡️", "🔧", "🔨", "🪴", "🌻", "🍕", "🍰", "🍵", "🧃"];
+const legacyEmojiOptions = ["⭐", "✨", "💫", "🔥", "⚡", "🚀", "💡", "📚", "🛠️", "⚙️", "🎨", "🎮", "🎵", "🎬", "🧠", "📝", "💬", "📦", "🛒", "🧭", "🔒", "🔑", "☁️"];
+const newEmojiOptions = ["🌐", "📱", "💻", "🖥️", "⌨️", "🖱️", "📷", "🎁", "🧩", "🗂️", "📊", "💰", "🏠", "✈️", "🍀", "🌱", "🌈", "🐳", "🐱", "🐶", "🦊", "☕", "🍜", "🍎", "🌙", "☀️", "❤️", "✅", "📌", "🔗", "🪄", "🛰️", "🧪", "🔬", "🧰", "🗃️", "📖", "🎯", "🏆", "🧷", "📍", "🗒️", "📁", "🧾", "🪙", "💳", "📈", "📉", "🗓️", "⏰", "🧑‍💻", "🤖", "👾", "🕹️", "🎧", "🎤", "📺", "🧯", "🛡️", "🔧", "🔨", "🪴", "🌻", "🍕", "🍰", "🍵", "🧃"];
 const emojiPageSize = 32;
+
+function commonCategoryEmojiOptions(): string[] {
+  const navigation = state.navigation;
+  const commonCategory = navigation?.categories.find((category) => category.name.trim() === "常用");
+  if (!navigation || !commonCategory) return [];
+  return navigation.entries
+    .filter((entry) => entry.categoryId === commonCategory.id)
+    .map((entry) => entry.icon.trim())
+    .filter((icon) => icon && !/^https?:\/\//i.test(icon));
+}
+
+function emojiOptions(): string[] {
+  return [...new Set([...legacyEmojiOptions, ...commonCategoryEmojiOptions(), ...newEmojiOptions])];
+}
 
 function iconPreview(icon: string | null | undefined): string {
   const value = icon?.trim() ?? "";
@@ -219,11 +238,12 @@ function entryForm(categories: Category[]): string {
   const categoryId = entry?.categoryId ?? state.selectedCategory ?? categories[0]?.id;
   const subcategory = entry?.subcategory ?? state.selectedSubcategory;
   const reminderMode = entry?.reminderMode ?? "calendar";
-  return modalShell(entry ? "编辑站点" : "添加站点", `<form id="entry-form" class="stack-form"><label class="sr-only" for="entry-category">分类</label><select id="entry-category" name="categoryId" required>${categories.map((category) => `<option value="${category.id}" ${category.id === categoryId ? "selected" : ""}>${escape(category.name)}</option>`).join("")}</select><div class="form-two entry-primary-row"><label>站点名称<input name="title" required maxlength="120" value="${escape(entry?.title)}" autofocus /></label><label>图标${iconPicker(entry?.icon)}</label></div><label>链接 URL<input id="entry-url" name="url" required type="url" maxlength="2000" value="${escape(entry?.url)}" /></label><div class="form-two"><label>子分类<select id="entry-subcategory" name="subcategory">${subcategoryOptions(categoryId, subcategory)}</select></label><label>签到间隔（天）<input name="reminderIntervalDays" type="number" min="1" max="3660" value="${escape(entry?.reminderIntervalDays)}" /></label></div><label>签到规则<select name="reminderMode"><option value="calendar" ${reminderMode === "calendar" ? "selected" : ""}>自然日（北京时间零点刷新）</option><option value="elapsed" ${reminderMode === "elapsed" ? "selected" : ""}>间隔时间（满 24 小时）</option></select><span class="form-hint">设置签到间隔后，首次会立即显示为待签到。</span></label><div class="form-two form-notes"><label>公开备注<textarea name="note" maxlength="500" rows="2">${escape(entry?.note)}</textarea></label><label>私密备注<textarea name="privateNote" maxlength="500" rows="2">${escape(entry?.privateNote)}</textarea></label></div><label>访客可见性<select name="visibility"><option value="private" ${entry?.visibility !== "public" ? "selected" : ""}>私密</option><option value="public" ${entry?.visibility === "public" ? "selected" : ""}>公开</option></select></label><div class="form-actions"><button class="primary-button" type="submit">${entry ? "保存站点" : "添加站点"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
+  return modalShell(entry ? "编辑站点" : "添加站点", `<form id="entry-form" class="stack-form"><label class="sr-only" for="entry-category">分类</label><select id="entry-category" name="categoryId" required>${categories.map((category) => `<option value="${category.id}" ${category.id === categoryId ? "selected" : ""}>${escape(category.name)}</option>`).join("")}</select><div class="form-two entry-primary-row"><label>站点名称<input name="title" required maxlength="120" value="${escape(entry?.title)}" autofocus /></label><label>图标${iconPicker(entry?.icon)}</label></div><label>链接 URL<input id="entry-url" name="url" required type="url" maxlength="2000" value="${escape(entry?.url)}" /></label><div class="form-two"><label>子分类<select id="entry-subcategory" name="subcategory">${subcategoryOptions(categoryId, subcategory)}</select></label><label class="reminder-interval-field">签到间隔<span class="reminder-interval-control"><input name="reminderIntervalDays" type="number" min="1" max="3660" value="${escape(entry?.reminderIntervalDays)}" /><select name="reminderMode"><option value="calendar" ${reminderMode === "calendar" ? "selected" : ""}>天</option><option value="elapsed" ${reminderMode === "elapsed" ? "selected" : ""}>小时</option></select><button class="reminder-help" type="button" aria-label="签到间隔说明" data-tooltip="选择“天”时按北京时间自然日计算，次日凌晨 0 点刷新；选择“小时”时，从完成签到起累计满小时后提醒。">?</button></span></label></div><div class="form-two form-notes"><label>公开备注<textarea name="note" maxlength="500" rows="2">${escape(entry?.note)}</textarea></label><label>私密备注<textarea name="privateNote" maxlength="500" rows="2">${escape(entry?.privateNote)}</textarea></label></div><label>访客可见性<select name="visibility"><option value="private" ${entry?.visibility !== "public" ? "selected" : ""}>私密</option><option value="public" ${entry?.visibility === "public" ? "selected" : ""}>公开</option></select></label><div class="form-actions"><button class="primary-button" type="submit">${entry ? "保存站点" : "添加站点"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
 }
 
 function subcategoryForm(): string {
-  return modalShell("新建子分类", `<form id="subcategory-form" class="stack-form"><label>子分类名称<input name="name" required maxlength="80" autofocus /></label><p class="form-hint">创建后，添加站点时会自动带入该子分类。</p><div class="form-actions"><button class="primary-button" type="submit">创建子分类</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
+  const subcategory = state.editingSubcategory;
+  return modalShell(subcategory ? "编辑子分类" : "新建子分类", `<form id="subcategory-form" class="stack-form"><label>子分类名称<input name="name" required maxlength="80" value="${escape(subcategory?.name)}" autofocus /></label>${subcategory ? "<p class=\"form-hint\">修改名称会同步更新该子分类下站点的归属。</p>" : ""}<div class="form-actions"><button class="primary-button" type="submit">${subcategory ? "保存子分类" : "创建子分类"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
 }
 
 function remindersModal(): string {
@@ -504,6 +524,7 @@ function closeModal() {
   document.querySelector(".emoji-picker-backdrop")?.remove();
   state.modal = null;
   state.editingCategory = null;
+  state.editingSubcategory = null;
   state.editingEntry = null;
   renderAdminView();
 }
@@ -559,11 +580,12 @@ function openEmojiPicker() {
   backdrop.className = "emoji-picker-backdrop";
   const close = () => backdrop.remove();
   let page = 0;
-  const pageCount = Math.ceil(emojiOptions.length / emojiPageSize);
+  const choices = emojiOptions();
+  const pageCount = Math.ceil(choices.length / emojiPageSize);
   const renderPage = () => {
     const start = page * emojiPageSize;
-    const choices = emojiOptions.slice(start, start + emojiPageSize);
-    backdrop.innerHTML = `<section class="emoji-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="emoji-picker-title"><div class="emoji-picker-heading"><h2 id="emoji-picker-title">选择 Emoji 图标</h2><button type="button" class="emoji-picker-close" aria-label="关闭 Emoji 选择">×</button></div><div class="emoji-picker-grid">${choices.map((emoji) => `<button type="button" data-emoji="${escape(emoji)}" aria-label="选择 ${escape(emoji)}">${escape(emoji)}</button>`).join("")}</div><div class="emoji-picker-pagination"><button type="button" data-emoji-page="previous" ${page === 0 ? "disabled" : ""}>上一页</button><span>${page + 1} / ${pageCount}</span><button type="button" data-emoji-page="next" ${page === pageCount - 1 ? "disabled" : ""}>下一页</button></div></section>`;
+    const pageChoices = choices.slice(start, start + emojiPageSize);
+    backdrop.innerHTML = `<section class="emoji-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="emoji-picker-title"><div class="emoji-picker-heading"><h2 id="emoji-picker-title">选择 Emoji 图标</h2><button type="button" class="emoji-picker-close" aria-label="关闭 Emoji 选择">×</button></div><div class="emoji-picker-grid">${pageChoices.map((emoji) => `<button type="button" data-emoji="${escape(emoji)}" aria-label="选择 ${escape(emoji)}">${escape(emoji)}</button>`).join("")}</div><div class="emoji-picker-pagination"><button type="button" data-emoji-page="previous" ${page === 0 ? "disabled" : ""}>上一页</button><span>${page + 1} / ${pageCount}</span><button type="button" data-emoji-page="next" ${page === pageCount - 1 ? "disabled" : ""}>下一页</button></div></section>`;
     backdrop.querySelector<HTMLButtonElement>(".emoji-picker-close")?.addEventListener("click", close);
     backdrop.querySelectorAll<HTMLButtonElement>("[data-emoji]").forEach((button) => button.addEventListener("click", () => {
       setEntryIcon(button.dataset.emoji ?? "");
@@ -649,13 +671,16 @@ function bindAdminEvents() {
   bindIconPicker();
   app.querySelector<HTMLFormElement>("#subcategory-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (!state.selectedCategory) return;
     try {
+      const editing = state.editingSubcategory;
+      const categoryId = editing?.categoryId ?? state.selectedCategory;
+      if (!categoryId) return;
       const values = formValue(event.currentTarget as HTMLFormElement);
-      await api("/api/admin/subcategories", { method: "POST", body: JSON.stringify({ ...values, categoryId: state.selectedCategory }) });
+      await api(editing ? `/api/admin/subcategories/${editing.id}` : "/api/admin/subcategories", { method: editing ? "PUT" : "POST", body: JSON.stringify({ ...values, categoryId }) });
       state.selectedSubcategory = String(values.name);
       state.modal = null;
-      notice("子分类已创建。");
+      state.editingSubcategory = null;
+      notice(editing ? "子分类已保存。" : "子分类已创建。");
       await renderAdmin();
     } catch (caught) {
       notice(messageOf(caught), "error");
@@ -681,6 +706,7 @@ async function handleAdminAction(node: HTMLButtonElement) {
     state.isManaging = !state.isManaging;
     state.modal = null;
     state.editingCategory = null;
+    state.editingSubcategory = null;
     state.editingEntry = null;
     renderAdminView();
     return;
@@ -713,6 +739,14 @@ async function handleAdminAction(node: HTMLButtonElement) {
     return;
   }
   if (action === "new-subcategory") {
+    state.editingSubcategory = null;
+    state.modal = "subcategory";
+    renderAdminView();
+    return;
+  }
+  if (action === "edit-subcategory") {
+    state.editingSubcategory = state.navigation?.subcategories.find((item) => item.id === id) ?? null;
+    if (!state.editingSubcategory) return;
     state.modal = "subcategory";
     renderAdminView();
     return;

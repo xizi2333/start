@@ -151,12 +151,25 @@ async function ensureSubcategory(env: Env, categoryId: number, name: string | nu
     .bind(categoryId, name, categoryId, now, now).run();
 }
 
-async function saveSubcategory(env: Env, payload: Record<string, unknown>): Promise<Response> {
+async function saveSubcategory(env: Env, payload: Record<string, unknown>, id?: number): Promise<Response> {
   const categoryId = integer(payload.categoryId, 1, Number.MAX_SAFE_INTEGER);
   const name = text(payload.name, 80);
   if (!categoryId || !name) return error("子分类信息无效。", 400);
   const now = Date.now();
   try {
+    if (id) {
+      const existing = await env.DB.prepare("SELECT category_id, name FROM subcategories WHERE id = ?").bind(id).first<DbRow>();
+      if (!existing) return error("子分类不存在。", 404);
+      const existingCategoryId = Number(existing.category_id);
+      if (existingCategoryId !== categoryId) return error("不能修改子分类所属分类。", 400);
+      const oldName = String(existing.name);
+      if (oldName === name) return json({ ok: true });
+      await env.DB.batch([
+        env.DB.prepare("UPDATE subcategories SET name = ?, updated_at = ? WHERE id = ?").bind(name, now, id),
+        env.DB.prepare("UPDATE entries SET subcategory = ?, updated_at = ? WHERE category_id = ? AND subcategory = ?").bind(name, now, categoryId, oldName),
+      ]);
+      return json({ ok: true });
+    }
     const max = await env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) AS max FROM subcategories WHERE category_id = ?").bind(categoryId).first<DbRow>();
     const result = await env.DB.prepare("INSERT INTO subcategories (category_id, name, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?)")
       .bind(categoryId, name, Number(max?.max ?? 0) + 1, now, now).run();
@@ -220,7 +233,12 @@ async function adminApi(request: Request, env: Env, path: string): Promise<Respo
     const ids = orderedIds(payload?.ids);
     return categoryId && ids ? saveOrder(env, "entries", ids, categoryId) : error("排序信息无效。", 400);
   }
-  if (path === "/api/admin/subcategories" && request.method === "POST") return saveSubcategory(env, (await body(request)) ?? {});
+  const subcategoryMatch = path.match(/^\/api\/admin\/subcategories(?:\/(\d+))?$/);
+  if (subcategoryMatch) {
+    const id = subcategoryMatch[1] ? Number(subcategoryMatch[1]) : undefined;
+    if (!id && request.method === "POST") return saveSubcategory(env, (await body(request)) ?? {});
+    if (id && request.method === "PUT") return saveSubcategory(env, (await body(request)) ?? {}, id);
+  }
   const categoryMatch = path.match(/^\/api\/admin\/categories(?:\/(\d+))?$/);
   if (categoryMatch) {
     const id = categoryMatch[1] ? Number(categoryMatch[1]) : undefined;

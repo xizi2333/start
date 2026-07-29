@@ -16,10 +16,10 @@ input, select, textarea { width: 100%; min-height: 46px; border: 1px solid #cbd7
 textarea { min-height: 78px; resize: vertical; }
 input:focus, select:focus, textarea:focus { border-color: #3b82f6; box-shadow: 0 0 0 4px #3b82f626; }
 
-.site-header { width: min(1320px, calc(100% - 40px)); min-height: 76px; margin: auto; display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.site-header { width: min(1320px, calc(100% - 40px)); min-height: 82px; margin: auto; display: flex; align-items: center; justify-content: space-between; gap: 18px; }
 .site-header nav { display: flex; align-items: center; justify-content: flex-end; gap: 9px; }
-.brand { display: inline-flex; align-items: center; gap: 10px; color: #13213a; font-size: 17px; font-weight: 800; letter-spacing: -.03em; text-decoration: none; }
-.brand-mark { display: grid; width: 30px; height: 30px; place-items: center; border-radius: 10px; color: #fff; background: linear-gradient(140deg, #3b82f6, #635bdf); box-shadow: 0 7px 16px #4f7dd84d; font-size: 13px; }
+.brand { display: inline-flex; align-items: center; gap: 12px; color: #13213a; font-size: 21px; font-weight: 800; letter-spacing: -.03em; text-decoration: none; }
+.brand-mark { display: grid; width: 38px; height: 38px; place-items: center; border-radius: 12px; color: #fff; background: linear-gradient(140deg, #3b82f6, #635bdf); box-shadow: 0 7px 16px #4f7dd84d; font-size: 15px; }
 .header-link, .header-action, .header-reminder { min-height: 39px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 10px; padding: 0 11px; color: #52627b; background: transparent; font-size: 13px; font-weight: 750; text-decoration: none; transition: color .16s ease, background .16s ease; }
 .header-link:hover, .header-action:hover, .header-reminder:hover { color: #2457b8; background: #e7efff; }
 .header-action { color: #2457b8; background: #e8f0ff; }
@@ -123,6 +123,12 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 .modal-close::before { content: "×"; font-size: 22px; font-weight: 400; }
 .stack-form { display: grid; gap: 14px; }
 .form-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.reminder-interval-control { display: grid; grid-template-columns: minmax(0, 1fr) 72px 28px; align-items: center; gap: 6px; }
+.reminder-interval-control input, .reminder-interval-control select { min-width: 0; }
+.reminder-interval-control select { padding-right: 23px; }
+.reminder-help { position: relative; width: 28px; min-height: 28px; display: grid; place-items: center; border: 1px solid #cbdcf1; border-radius: 50%; padding: 0; color: #416fae; background: #f4f8ff; font-size: 14px; font-weight: 800; line-height: 1; }
+.reminder-help::after { content: attr(data-tooltip); position: absolute; z-index: 4; top: calc(100% + 8px); right: 0; width: 220px; padding: 8px 10px; border-radius: 9px; color: #fff; background: #263b5c; box-shadow: 0 8px 18px #1829422b; font-size: 12px; font-weight: 600; line-height: 1.5; opacity: 0; pointer-events: none; text-align: left; transform: translateY(-3px); transition: opacity .16s ease, transform .16s ease; }
+.reminder-help:hover::after, .reminder-help:focus-visible::after { opacity: 1; transform: translateY(0); }
 .entry-primary-row { grid-template-columns: 250px minmax(150px, 1fr); }
 .form-notes textarea { min-height: 72px; }
 .icon-picker { position: relative; display: grid; grid-template-columns: repeat(3, 46px); gap: 6px; }
@@ -164,7 +170,7 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 
 @media (max-width: 760px) {
   .site-header, .content-section { width: min(100% - 28px, 1320px); }
-  .site-header { min-height: 68px; }
+  .site-header { min-height: 72px; }
   .site-header nav { gap: 3px; }
   .header-link, .header-action, .header-reminder { min-height: 36px; padding: 0 8px; font-size: 12px; }
   .header-reminder { font-size: 0; }
@@ -186,8 +192,8 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 }
 
 @media (max-width: 490px) {
-  .brand { font-size: 15px; }
-  .brand-mark { width: 27px; height: 27px; border-radius: 9px; }
+  .brand { gap: 9px; font-size: 18px; }
+  .brand-mark { width: 33px; height: 33px; border-radius: 10px; font-size: 13px; }
   .site-header nav { gap: 0; }
   .header-link { display: none; }
   .header-action { padding: 0 9px; }
@@ -200,7 +206,7 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 }
 
 @media (min-width: 761px) {
-  .tab-row:has(.tab-add-button) { padding-right: 14px; }
+  .toolbar-actions { flex-wrap: nowrap; }
 }
 
 @media (prefers-reduced-motion: reduce) {
