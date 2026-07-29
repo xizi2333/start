@@ -1,0 +1,281 @@
+import { clearLoginAttempts, createSession, hasActiveSession, loginRateLimited, recordFailedLogin, revokeSession, validAdminPassword, type AuthConfig } from "./auth";
+import { isOverdue, nextReminderAfterCheckIn } from "./reminders";
+import type { Category, Entry, NavigationPayload, Reminder, Subcategory, Visibility } from "./shared";
+
+export interface Env extends AuthConfig {
+  DB: D1Database;
+  ASSETS: Fetcher;
+}
+
+type DbRow = Record<string, unknown>;
+type AdminUser = { id: number; username: string };
+
+const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
+
+function json(data: unknown, init: ResponseInit = {}): Response {
+  return new Response(JSON.stringify(data), { ...init, headers: { ...JSON_HEADERS, ...(init.headers ?? {}) } });
+}
+
+function error(message: string, status: number): Response {
+  return json({ error: message }, { status });
+}
+
+function numberValue(value: unknown): number | null {
+  return value === null || value === undefined ? null : Number(value);
+}
+
+function categoryFromRow(row: DbRow): Category {
+  return { id: Number(row.id), name: String(row.name), sortOrder: Number(row.sort_order), visibility: row.visibility as Visibility };
+}
+
+function subcategoryFromRow(row: DbRow): Subcategory {
+  return { id: Number(row.id), categoryId: Number(row.category_id), name: String(row.name), sortOrder: Number(row.sort_order) };
+}
+
+function entryFromRow(row: DbRow): Entry {
+  const privateNote = row.private_note === undefined
+    ? {}
+    : { privateNote: row.private_note === null ? null : String(row.private_note) };
+  return {
+    id: Number(row.id),
+    categoryId: Number(row.category_id),
+    subcategory: row.subcategory === null ? null : String(row.subcategory),
+    title: String(row.title), url: String(row.url), icon: String(row.icon),
+    note: row.note === null || row.note === undefined ? null : String(row.note),
+    ...privateNote,
+    visibility: row.visibility as Visibility, sortOrder: Number(row.sort_order),
+    reminderIntervalDays: numberValue(row.reminder_interval_days),
+    nextReminderAt: numberValue(row.next_reminder_at), lastCheckedAt: numberValue(row.last_checked_at),
+  };
+}
+
+async function body(request: Request): Promise<Record<string, unknown> | null> {
+  try {
+    const value = await request.json();
+    return typeof value === "object" && value !== null ? value as Record<string, unknown> : null;
+  } catch { return null; }
+}
+
+function text(value: unknown, limit = 200): string | null {
+  return typeof value === "string" && value.trim().length <= limit ? value.trim() : null;
+}
+
+function visibility(value: unknown): Visibility | null {
+  return value === "public" || value === "private" ? value : null;
+}
+
+function integer(value: unknown, min: number, max: number, nullable = false): number | null | undefined {
+  if (nullable && (value === null || value === "" || value === undefined)) return null;
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isInteger(parsed) && parsed >= min && parsed <= max ? parsed : undefined;
+}
+
+function validUrl(value: unknown): string | null {
+  const candidate = text(value, 2_000);
+  if (!candidate) return null;
+  try {
+    const parsed = new URL(candidate);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.toString() : null;
+  } catch { return null; }
+}
+
+export function sameOrigin(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  return Boolean(origin) && origin === new URL(request.url).origin;
+}
+
+function assertSameOrigin(request: Request): Response | null {
+  return sameOrigin(request) ? null : error("请求来源无效。", 403);
+}
+
+async function requireAdmin(request: Request, env: Env): Promise<AdminUser | Response> {
+  return await hasActiveSession(request, env) ? { id: 0, username: "管理员" } : error("需要管理员登录。", 401);
+}
+
+function password(value: unknown): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+export async function allNavigation(env: Env, onlyPublic: boolean): Promise<NavigationPayload> {
+  const categorySql = onlyPublic
+    ? "SELECT id, name, sort_order, visibility FROM categories WHERE visibility = 'public' ORDER BY sort_order, id"
+    : "SELECT id, name, sort_order, visibility FROM categories ORDER BY sort_order, id";
+  const entrySql = onlyPublic
+    ? "SELECT e.id, e.category_id, e.subcategory, e.title, e.url, e.icon, e.note, e.visibility, e.sort_order, e.reminder_interval_days, e.next_reminder_at, e.last_checked_at FROM entries e JOIN categories c ON c.id = e.category_id WHERE e.visibility = 'public' AND c.visibility = 'public' ORDER BY e.category_id, e.sort_order, e.id"
+    : "SELECT id, category_id, subcategory, title, url, icon, note, private_note, visibility, sort_order, reminder_interval_days, next_reminder_at, last_checked_at FROM entries ORDER BY category_id, sort_order, id";
+  const subcategorySql = onlyPublic
+    ? "SELECT s.id, s.category_id, s.name, s.sort_order FROM subcategories s JOIN categories c ON c.id = s.category_id JOIN entries e ON e.category_id = s.category_id AND e.subcategory = s.name WHERE c.visibility = 'public' AND e.visibility = 'public' GROUP BY s.id, s.category_id, s.name, s.sort_order ORDER BY s.category_id, s.sort_order, s.id"
+    : "SELECT id, category_id, name, sort_order FROM subcategories ORDER BY category_id, sort_order, id";
+  const [categories, subcategories, entries] = await Promise.all([
+    env.DB.prepare(categorySql).all<DbRow>(), env.DB.prepare(subcategorySql).all<DbRow>(), env.DB.prepare(entrySql).all<DbRow>(),
+  ]);
+  return { categories: categories.results.map(categoryFromRow), subcategories: subcategories.results.map(subcategoryFromRow), entries: entries.results.map(entryFromRow) };
+}
+
+async function saveCategory(env: Env, payload: Record<string, unknown>, id?: number): Promise<Response> {
+  const name = text(payload.name, 80); const state = visibility(payload.visibility);
+  if (!name || !state) return error("分类名称或可见性无效。", 400);
+  const now = Date.now();
+  try {
+    if (id) {
+      await env.DB.prepare("UPDATE categories SET name = ?, visibility = ?, updated_at = ? WHERE id = ?").bind(name, state, now, id).run();
+      return json({ ok: true });
+    }
+    const max = await env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) AS max FROM categories").first<DbRow>();
+    const result = await env.DB.prepare("INSERT INTO categories (name, sort_order, visibility, created_at, updated_at) VALUES (?, ?, ?, ?, ?)")
+      .bind(name, Number(max?.max ?? 0) + 1, state, now, now).run();
+    return json({ id: result.meta.last_row_id }, { status: 201 });
+  } catch { return error("分类名称已存在或无法保存。", 409); }
+}
+
+function entryValues(payload: Record<string, unknown>) {
+  const categoryId = integer(payload.categoryId, 1, Number.MAX_SAFE_INTEGER);
+  const title = text(payload.title, 120); const url = validUrl(payload.url);
+  const icon = payload.icon === null || payload.icon === "" ? "" : text(payload.icon, 2000);
+  const note = payload.note === null || payload.note === "" ? null : text(payload.note, 500);
+  const privateNote = payload.privateNote === null || payload.privateNote === "" ? null : text(payload.privateNote, 500);
+  const subcategory = payload.subcategory === null || payload.subcategory === "" ? null : text(payload.subcategory, 80);
+  const state = visibility(payload.visibility); const interval = integer(payload.reminderIntervalDays, 1, 3660, true);
+  if (!categoryId || !title || !url || icon === null || !state || interval === undefined || (payload.note && !note) || (payload.privateNote && !privateNote) || (payload.subcategory && !subcategory)) return null;
+  return { categoryId, title, url, icon, note, privateNote, subcategory, state, interval };
+}
+
+async function ensureSubcategory(env: Env, categoryId: number, name: string | null, now: number) {
+  if (!name) return;
+  await env.DB.prepare("INSERT OR IGNORE INTO subcategories (category_id, name, sort_order, created_at, updated_at) VALUES (?, ?, COALESCE((SELECT MAX(sort_order) + 1 FROM subcategories WHERE category_id = ?), 1), ?, ?)")
+    .bind(categoryId, name, categoryId, now, now).run();
+}
+
+async function saveSubcategory(env: Env, payload: Record<string, unknown>): Promise<Response> {
+  const categoryId = integer(payload.categoryId, 1, Number.MAX_SAFE_INTEGER);
+  const name = text(payload.name, 80);
+  if (!categoryId || !name) return error("子分类信息无效。", 400);
+  const now = Date.now();
+  try {
+    const max = await env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) AS max FROM subcategories WHERE category_id = ?").bind(categoryId).first<DbRow>();
+    const result = await env.DB.prepare("INSERT INTO subcategories (category_id, name, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?)")
+      .bind(categoryId, name, Number(max?.max ?? 0) + 1, now, now).run();
+    return json({ id: result.meta.last_row_id }, { status: 201 });
+  } catch { return error("子分类已存在或无法保存。", 409); }
+}
+
+async function saveEntry(env: Env, payload: Record<string, unknown>, id?: number): Promise<Response> {
+  const value = entryValues(payload); if (!value) return error("站点信息无效。", 400);
+  const now = Date.now();
+  const next = value.interval ? nextReminderAfterCheckIn(now, value.interval) : null;
+  await ensureSubcategory(env, value.categoryId, value.subcategory, now);
+  if (id) {
+    await env.DB.prepare("UPDATE entries SET category_id = ?, subcategory = ?, title = ?, url = ?, icon = ?, note = ?, private_note = ?, visibility = ?, reminder_interval_days = ?, next_reminder_at = CASE WHEN reminder_interval_days IS ? THEN next_reminder_at ELSE ? END, updated_at = ? WHERE id = ?")
+      .bind(value.categoryId, value.subcategory, value.title, value.url, value.icon, value.note, value.privateNote, value.state, value.interval, value.interval, next, now, id).run();
+    return json({ ok: true });
+  }
+  const max = await env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) AS max FROM entries WHERE category_id = ?").bind(value.categoryId).first<DbRow>();
+  const result = await env.DB.prepare("INSERT INTO entries (category_id, subcategory, title, url, icon, note, private_note, visibility, sort_order, reminder_interval_days, next_reminder_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(value.categoryId, value.subcategory, value.title, value.url, value.icon, value.note, value.privateNote, value.state, Number(max?.max ?? 0) + 1, value.interval, next, now, now).run();
+  return json({ id: result.meta.last_row_id }, { status: 201 });
+}
+
+function orderedIds(value: unknown): number[] | null {
+  if (!Array.isArray(value)) return null;
+  const ids = value.map((item) => integer(item, 1, Number.MAX_SAFE_INTEGER));
+  if (ids.some((id) => typeof id !== "number")) return null;
+  const normalized = ids as number[];
+  return new Set(normalized).size === normalized.length ? normalized : null;
+}
+
+async function saveOrder(env: Env, table: "categories" | "entries", ids: number[], categoryId?: number): Promise<Response> {
+  const query = table === "entries"
+    ? env.DB.prepare("SELECT id FROM entries WHERE category_id = ? ORDER BY sort_order, id").bind(categoryId)
+    : env.DB.prepare("SELECT id FROM categories ORDER BY sort_order, id");
+  const current = await query.all<DbRow>();
+  const existing = current.results.map((row) => Number(row.id));
+  if (ids.length !== existing.length || ids.some((id) => !existing.includes(id))) return error("排序项目不匹配。", 400);
+  await env.DB.batch(ids.map((id, index) => env.DB.prepare(`UPDATE ${table} SET sort_order = ? WHERE id = ?`).bind(index + 1, id)));
+  return json({ ok: true });
+}
+
+async function adminApi(request: Request, env: Env, path: string): Promise<Response> {
+  const user = await requireAdmin(request, env); if (user instanceof Response) return user;
+  if (request.method !== "GET") { const originError = assertSameOrigin(request); if (originError) return originError; }
+  if (path === "/api/admin/me" && request.method === "GET") return json({ email: user.username });
+  if (path === "/api/admin/navigation" && request.method === "GET") return json(await allNavigation(env, false));
+  if (path === "/api/admin/reminders" && request.method === "GET") {
+    const now = Date.now();
+    const result = await env.DB.prepare("SELECT e.id, e.category_id, e.subcategory, e.title, e.url, e.icon, e.note, e.visibility, e.sort_order, e.reminder_interval_days, e.next_reminder_at, e.last_checked_at, c.name AS category_name FROM entries e JOIN categories c ON c.id = e.category_id WHERE e.next_reminder_at IS NOT NULL AND e.next_reminder_at <= ? ORDER BY e.next_reminder_at, e.id").bind(now).all<DbRow>();
+    const reminders: Reminder[] = result.results.map((row) => ({ ...entryFromRow(row), categoryName: String(row.category_name), overdue: isOverdue(numberValue(row.next_reminder_at), now) }));
+    return json({ reminders });
+  }
+  if (path === "/api/admin/categories/reorder" && request.method === "POST") {
+    const ids = orderedIds((await body(request))?.ids);
+    return ids ? saveOrder(env, "categories", ids) : error("排序信息无效。", 400);
+  }
+  if (path === "/api/admin/entries/reorder" && request.method === "POST") {
+    const payload = await body(request);
+    const categoryId = integer(payload?.categoryId, 1, Number.MAX_SAFE_INTEGER);
+    const ids = orderedIds(payload?.ids);
+    return categoryId && ids ? saveOrder(env, "entries", ids, categoryId) : error("排序信息无效。", 400);
+  }
+  if (path === "/api/admin/subcategories" && request.method === "POST") return saveSubcategory(env, (await body(request)) ?? {});
+  const categoryMatch = path.match(/^\/api\/admin\/categories(?:\/(\d+))?$/);
+  if (categoryMatch) {
+    const id = categoryMatch[1] ? Number(categoryMatch[1]) : undefined;
+    if (!id && request.method === "POST") return saveCategory(env, (await body(request)) ?? {});
+    if (id && request.method === "PUT") return saveCategory(env, (await body(request)) ?? {}, id);
+    if (id && request.method === "DELETE") {
+      const count = await env.DB.prepare("SELECT COUNT(*) AS count FROM entries WHERE category_id = ?").bind(id).first<DbRow>();
+      if (Number(count?.count ?? 0) > 0) return error("请先删除或移动该分类下的站点。", 409);
+      await env.DB.prepare("DELETE FROM categories WHERE id = ?").bind(id).run(); return json({ ok: true });
+    }
+  }
+  const entryMatch = path.match(/^\/api\/admin\/entries(?:\/(\d+)(?:\/(check-in))?)?$/);
+  if (entryMatch) {
+    const id = entryMatch[1] ? Number(entryMatch[1]) : undefined; const action = entryMatch[2];
+    if (!id && request.method === "POST") return saveEntry(env, (await body(request)) ?? {});
+    if (id && request.method === "PUT" && !action) return saveEntry(env, (await body(request)) ?? {}, id);
+    if (id && request.method === "DELETE") { await env.DB.prepare("DELETE FROM entries WHERE id = ?").bind(id).run(); return json({ ok: true }); }
+    if (id && action === "check-in" && request.method === "POST") {
+      const entry = await env.DB.prepare("SELECT reminder_interval_days FROM entries WHERE id = ?").bind(id).first<DbRow>();
+      if (!entry) return error("站点不存在。", 404);
+      const now = Date.now(); const next = nextReminderAfterCheckIn(now, numberValue(entry.reminder_interval_days));
+      await env.DB.prepare("UPDATE entries SET last_checked_at = ?, next_reminder_at = ?, updated_at = ? WHERE id = ?").bind(now, next, now, id).run(); return json({ ok: true });
+    }
+  }
+  return error("未找到接口。", 404);
+}
+
+async function authApi(request: Request, env: Env, path: string): Promise<Response> {
+  if (path === "/api/auth/me" && request.method === "GET") return json({ authenticated: await hasActiveSession(request, env) });
+  if (path === "/api/auth/login" && request.method === "POST") {
+    const originError = assertSameOrigin(request); if (originError) return originError;
+    if (await loginRateLimited(request, env)) return error("登录尝试过多，请 15 分钟后再试。", 429);
+    const submittedPassword = password((await body(request))?.password);
+    if (!submittedPassword || !await validAdminPassword(submittedPassword, env)) {
+      await recordFailedLogin(request, env); return error("密码输入错误，请重新输入。", 401);
+    }
+    await clearLoginAttempts(request, env);
+    const session = await createSession(env);
+    return json({ ok: true }, { headers: { "set-cookie": session.cookie } });
+  }
+  if (path === "/api/auth/logout" && request.method === "POST") {
+    const originError = assertSameOrigin(request); if (originError) return originError;
+    return json({ ok: true }, { headers: { "set-cookie": await revokeSession(request, env) } });
+  }
+  return error("未找到接口。", 404);
+}
+
+async function api(request: Request, env: Env, path: string): Promise<Response> {
+  if (path === "/api/public/navigation" && request.method === "GET") {
+    return json(await allNavigation(env, true), { headers: { "cache-control": "public, max-age=60, s-maxage=300, stale-while-revalidate=300" } });
+  }
+  if (path.startsWith("/api/auth/")) return authApi(request, env, path);
+  if (path.startsWith("/api/admin/")) return adminApi(request, env, path);
+  return error("未找到接口。", 404);
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith("/api/")) return api(request, env, url.pathname);
+    return env.ASSETS.fetch(request);
+  },
+} satisfies ExportedHandler<Env>;

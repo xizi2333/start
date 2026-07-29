@@ -1,0 +1,725 @@
+import "./styles.css";
+import type { Category, Entry, NavigationPayload, Reminder } from "./shared";
+
+const app = document.querySelector<HTMLElement>("#app")!;
+
+type Modal = "category" | "entry" | "subcategory" | "reminders" | null;
+const searchEngines = {
+  google: { label: "Google", url: "https://www.google.com/search?q=" },
+  baidu: { label: "百度", url: "https://www.baidu.com/s?wd=" },
+  bing: { label: "Bing", url: "https://cn.bing.com/search?q=" },
+} as const;
+type SearchEngine = keyof typeof searchEngines;
+
+const state: {
+  publicNavigation: NavigationPayload | null;
+  navigation: NavigationPayload | null;
+  reminders: Reminder[];
+  selectedCategory: number | null;
+  selectedSubcategory: string | null;
+  selectedEngine: SearchEngine;
+  isManaging: boolean;
+  modal: Modal;
+  editingCategory: Category | null;
+  editingEntry: Entry | null;
+} = {
+  publicNavigation: null,
+  navigation: null,
+  reminders: [],
+  selectedCategory: null,
+  selectedSubcategory: null,
+  selectedEngine: "google",
+  isManaging: false,
+  modal: null,
+  editingCategory: null,
+  editingEntry: null,
+};
+
+class ApiError extends Error {
+  constructor(message: string) {
+    super(message);
+  }
+}
+
+async function api<T>(url: string, options: RequestInit = {}): Promise<T> {
+  const response = await fetch(url, {
+    ...options,
+    headers: { "content-type": "application/json", ...(options.headers ?? {}) },
+    credentials: "same-origin",
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new ApiError(payload.error ?? "请求失败，请稍后重试。");
+  return payload as T;
+}
+
+function escape(value: string | number | null | undefined): string {
+  return String(value ?? "").replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[character]!);
+}
+
+function notice(message: string, kind: "success" | "error" = "success") {
+  const node = document.createElement("div");
+  node.className = `notice ${kind}`;
+  node.textContent = message;
+  document.body.append(node);
+  window.setTimeout(() => node.remove(), 3_500);
+}
+
+function actionButton(label: string, action: string, id?: number, extra = "", className = "control-button"): string {
+  return `<button class="${className}" type="button" data-action="${action}"${id ? ` data-id="${id}"` : ""} ${extra}>${label}</button>`;
+}
+
+function navigationShell(content: string, admin = false): string {
+  const adminTools = admin
+    ? `<a href="/" class="header-link">查看公开页</a>
+       <button class="header-action ${state.isManaging ? "is-active" : ""}" type="button" data-action="toggle-manage">${state.isManaging ? "完成管理" : "管理"}</button>
+       <button class="header-reminder" type="button" data-action="open-reminders">待签到${state.reminders.length ? `<span>${state.reminders.length}</span>` : ""}</button>
+       <button class="header-link" type="button" data-action="logout">退出</button>`
+    : `<a href="/admin" class="header-action">管理</a>`;
+  return `<header class="site-header"><a class="brand" href="/" aria-label="返回导航首页"><span class="brand-mark" aria-hidden="true">◆</span><span>个人导航</span></a><nav aria-label="页面操作">${adminTools}</nav></header>${content}`;
+}
+
+function selectedCategory(navigation: NavigationPayload): Category | undefined {
+  const current = navigation.categories.find((category) => category.id === state.selectedCategory);
+  if (current) return current;
+  const fallback = navigation.categories[0];
+  state.selectedCategory = fallback?.id ?? null;
+  return fallback;
+}
+
+function iconFromLink(url: string): string {
+  try {
+    const candidate = /^[a-z][a-z\d+.-]*:\/\//i.test(url.trim()) ? url.trim() : `https://${url.trim()}`;
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
+    return `https://www.faviconextractor.com/favicon/${encodeURIComponent(parsed.hostname)}?larger=true`;
+  } catch {
+    return "";
+  }
+}
+
+function cardIcon(entry: Entry): string {
+  const customIcon = entry.icon.trim();
+  const imageUrl = /^https?:\/\//i.test(customIcon) ? customIcon : customIcon ? "" : iconFromLink(entry.url);
+  if (imageUrl) return `<span class="card-icon"><img src="${escape(imageUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" /></span>`;
+  return `<span class="card-icon" aria-hidden="true">${escape(customIcon)}</span>`;
+}
+
+function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string {
+  const meta = entry.note;
+  const privateNote = showPrivateNote ? entry.privateNote : null;
+  const controls = managing
+    ? `<div class="card-controls" aria-label="${escape(entry.title)} 的管理操作">
+         <span class="visibility ${entry.visibility}">${entry.visibility === "public" ? "公开" : "私密"}</span>
+         ${actionButton("编辑", "edit-entry", entry.id)}
+         ${actionButton("删除", "delete-entry", entry.id, "", "danger-control")}
+       </div>`
+    : "";
+  return `<article class="nav-card ${managing ? "is-managing is-draggable" : ""}"${managing ? ` draggable="true" data-drag-kind="entry" data-drag-id="${entry.id}" data-drag-category-id="${entry.categoryId}"` : ""}>
+    <a class="nav-card-link" href="${escape(entry.url)}" target="_blank" rel="noopener noreferrer" draggable="false">
+      ${cardIcon(entry)}
+      <span class="card-content"><strong class="card-title">${escape(entry.title)}</strong>${meta ? `<span class="card-note">${escape(meta)}</span>` : ""}${privateNote ? `<span class="card-private-note">私密：${escape(privateNote)}</span>` : ""}</span>
+    </a>
+    ${controls}
+  </article>`;
+}
+
+function categoryTools(category: Category | undefined): string {
+  if (!state.isManaging) return "";
+  if (!category) return `<div class="manage-toolbar"><p>从分类开始整理你的导航。</p>${actionButton("新建分类", "new-category", undefined, "", "primary-button")}</div>`;
+  return `<div class="manage-toolbar">
+    <div><span class="toolbar-label">正在管理</span><strong>${escape(category.name)}</strong><span class="visibility ${category.visibility}">${category.visibility === "public" ? "公开" : "私密"}</span></div>
+    <div class="toolbar-actions">
+      ${actionButton("添加站点", "new-entry", undefined, "", "primary-button")}
+      ${actionButton("编辑分类", "edit-category", category.id)}
+      ${actionButton("删除分类", "delete-category", category.id, "", "danger-control")}
+    </div>
+  </div>`;
+}
+
+function navigationPage(navigation: NavigationPayload, admin: boolean): string {
+  const category = selectedCategory(navigation);
+  const categoryEntries = category ? navigation.entries.filter((entry) => entry.categoryId === category.id) : [];
+  const subcategories = category ? navigation.subcategories.filter((subcategory) => subcategory.categoryId === category.id) : [];
+  if (!state.selectedSubcategory || !subcategories.some((subcategory) => subcategory.name === state.selectedSubcategory)) state.selectedSubcategory = subcategories[0]?.name ?? null;
+  const entries = state.selectedSubcategory ? categoryEntries.filter((entry) => entry.subcategory === state.selectedSubcategory) : categoryEntries;
+  const empty = category
+    ? `<div class="empty-state"><h2>${escape(category.name)} 还没有站点</h2><p>${state.isManaging ? "添加一个站点，让这个分类更有用。" : "管理员暂未在这个分类添加可见内容。"}</p>${state.isManaging ? actionButton("添加站点", "new-entry", undefined, "", "primary-button") : ""}</div>`
+    : `<div class="empty-state"><h2>${admin ? "开始整理你的导航" : "公开导航尚未添加内容"}</h2><p>${admin ? "新建分类后，就能在这里快速访问常用站点。" : "管理员可在后台将需要分享的站点设为公开。"}</p>${state.isManaging ? actionButton("新建分类", "new-category", undefined, "", "primary-button") : ""}</div>`;
+  const categoryTabs = navigation.categories.length
+    ? `<div class="tab-row"><div class="category-tabs" role="tablist" aria-label="导航分类">${navigation.categories.map((item) => `<button type="button" data-category="${item.id}" class="category-tab ${item.id === category?.id ? "active" : ""} ${state.isManaging ? "is-draggable" : ""}" role="tab" aria-selected="${item.id === category?.id}"${state.isManaging ? ` draggable="true" data-drag-kind="category" data-drag-id="${item.id}"` : ""}>${escape(item.name)}<span>${navigation.entries.filter((entry) => entry.categoryId === item.id).length}</span></button>`).join("")}</div>${admin && state.isManaging ? actionButton("新建分类", "new-category", undefined, "", "tab-add-button") : ""}</div>`
+    : "";
+  const subcategoryTabs = subcategories.length
+    ? `<div class="tab-row subcategory-row"><div class="subcategory-tabs" role="tablist" aria-label="子分类">${subcategories.map((subcategory) => `<button type="button" data-subcategory="${escape(subcategory.name)}" class="subcategory-tab ${state.selectedSubcategory === subcategory.name ? "active" : ""}" role="tab" aria-selected="${state.selectedSubcategory === subcategory.name}">${escape(subcategory.name)}</button>`).join("")}</div>${admin && state.isManaging ? actionButton("新建子分类", "new-subcategory", undefined, "", "tab-add-button") : ""}</div>`
+    : admin && state.isManaging && category
+      ? `<div class="tab-row subcategory-row"><div class="subcategory-tabs" aria-label="子分类"></div>${actionButton("新建子分类", "new-subcategory", undefined, "", "tab-add-button")}</div>`
+      : "";
+
+  const content = admin || navigation.categories.length
+    ? `<section class="content-section" aria-label="${admin ? "管理员导航" : "公开导航"}">
+      ${categoryTabs}
+      ${subcategoryTabs}
+      ${admin ? categoryTools(category) : ""}
+      <div class="navigation-grid">${entries.length ? entries.map((entry) => card(entry, state.isManaging, admin)).join("") : admin ? empty : ""}</div>
+    </section>`
+    : "";
+
+  return navigationShell(`<main>
+    <section class="search-area" aria-label="网页搜索">
+      <div class="engine-tabs" role="tablist" aria-label="选择搜索引擎">${(Object.keys(searchEngines) as SearchEngine[]).map((engine) => `<button class="engine-tab ${state.selectedEngine === engine ? "active" : ""}" type="button" data-engine="${engine}" role="tab" aria-selected="${state.selectedEngine === engine}">${searchEngines[engine].label}</button>`).join("")}</div>
+      <form id="search-form" class="search-form">
+        <label class="sr-only" for="search-query">搜索关键词</label>
+        <input id="search-query" name="query" autocomplete="off" placeholder="搜索网页、知识或灵感…" maxlength="200" />
+        <button class="primary-button search-submit" type="submit">搜索</button>
+      </form>
+    </section>
+    ${content}
+  </main>
+  ${admin ? modal() : ""}
+  `, admin);
+}
+
+function modalShell(title: string, content: string): string {
+  return `<div class="modal-backdrop" role="presentation"><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-heading"><div><h2 id="modal-title">${title}</h2></div>${actionButton("关闭", "close-modal", undefined, "aria-label=\"关闭\"", "modal-close")}</div>${content}</section></div>`;
+}
+
+function categoryForm(): string {
+  const category = state.editingCategory;
+  return modalShell(category ? "编辑分类" : "新建分类", `<form id="category-form" class="stack-form"><label>分类名称<input name="name" required maxlength="80" value="${escape(category?.name)}" autofocus /></label><label>访客可见性<select name="visibility"><option value="private" ${category?.visibility !== "public" ? "selected" : ""}>私密</option><option value="public" ${category?.visibility === "public" ? "selected" : ""}>公开</option></select></label><p class="form-hint">只有公开分类及其中的公开站点会出现在访客页。</p><div class="form-actions"><button class="primary-button" type="submit">${category ? "保存分类" : "创建分类"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
+}
+
+function subcategoryOptions(categoryId: number | undefined, selected: string | null | undefined, allowUncategorized = false): string {
+  const subcategories = state.navigation?.subcategories.filter((subcategory) => subcategory.categoryId === categoryId) ?? [];
+  if (!subcategories.length) return allowUncategorized ? `<option value="" selected>未分类</option>` : `<option value="" selected disabled>请先新建子分类</option>`;
+  return `${allowUncategorized && !selected ? `<option value="" selected>未分类</option>` : ""}${subcategories.map((subcategory) => `<option value="${escape(subcategory.name)}" ${subcategory.name === selected ? "selected" : ""}>${escape(subcategory.name)}</option>`).join("")}`;
+}
+
+const emojiOptions = ["⭐", "✨", "💫", "🔥", "⚡", "🚀", "💡", "📚", "🛠️", "⚙️", "🎨", "🎮", "🎵", "🎬", "🧠", "📝", "💬", "📦", "🛒", "🧭", "🔒", "🔑", "☁️", "🌐", "📱", "💻", "🖥️", "⌨️", "🖱️", "📷", "🎁", "🧩", "🗂️", "📊", "💰", "🏠", "✈️", "🍀", "🌱", "🌈", "🐳", "🐱", "🐶", "🦊", "☕", "🍜", "🍎", "🌙", "☀️", "❤️", "✅", "📌", "🔗", "🪄", "🛰️", "🧪", "🔬", "🧰", "🗃️", "📖", "🎯", "🏆", "🧷", "📍", "🗒️", "📁", "🧾", "🪙", "💳", "📈", "📉", "🗓️", "⏰", "🧑‍💻", "🤖", "👾", "🕹️", "🎧", "🎤", "📺", "🧯", "🛡️", "🔧", "🔨", "🪴", "🌻", "🍕", "🍰", "🍵", "🧃"];
+const emojiPageSize = 32;
+
+function iconPreview(icon: string | null | undefined): string {
+  const value = icon?.trim() ?? "";
+  if (!value) return `<span class="icon-picker-empty">未选择图标</span>`;
+  if (/^https?:\/\//i.test(value)) return `<img src="${escape(value)}" alt="当前图标" referrerpolicy="no-referrer" />`;
+  return `<span class="icon-picker-emoji" aria-label="当前图标">${escape(value)}</span>`;
+}
+
+function iconPicker(icon: string | null | undefined): string {
+  return `<div class="icon-picker"><input id="entry-icon" name="icon" type="hidden" value="${escape(icon)}" /><div id="entry-icon-preview" class="icon-picker-preview" aria-live="polite">${iconPreview(icon)}</div><div class="icon-picker-actions"><button class="icon-picker-button" type="button" data-icon-action="find" title="根据链接自动获取图标" aria-label="自动获取图标">🪄</button><button class="icon-picker-button" type="button" data-icon-action="emoji" title="选择 Emoji 图标" aria-label="选择 Emoji 图标">☺</button></div></div>`;
+}
+
+function entryForm(categories: Category[]): string {
+  const entry = state.editingEntry;
+  const categoryId = entry?.categoryId ?? state.selectedCategory ?? categories[0]?.id;
+  const subcategory = entry?.subcategory ?? state.selectedSubcategory;
+  return modalShell(entry ? "编辑站点" : "添加站点", `<form id="entry-form" class="stack-form"><label class="sr-only" for="entry-category">分类</label><select id="entry-category" name="categoryId" required>${categories.map((category) => `<option value="${category.id}" ${category.id === categoryId ? "selected" : ""}>${escape(category.name)}</option>`).join("")}</select><div class="form-two entry-primary-row"><label>站点名称<input name="title" required maxlength="120" value="${escape(entry?.title)}" autofocus /></label><label>图标${iconPicker(entry?.icon)}</label></div><label>链接 URL<input id="entry-url" name="url" required type="url" maxlength="2000" value="${escape(entry?.url)}" /></label><div class="form-two"><label>子分类<select id="entry-subcategory" name="subcategory" required>${subcategoryOptions(categoryId, subcategory, Boolean(entry && entry.subcategory === null))}</select></label><label>签到间隔（天）<input name="reminderIntervalDays" type="number" min="1" max="3660" value="${escape(entry?.reminderIntervalDays)}" /></label></div><div class="form-two form-notes"><label>公开备注<textarea name="note" maxlength="500" rows="2">${escape(entry?.note)}</textarea></label><label>私密备注<textarea name="privateNote" maxlength="500" rows="2">${escape(entry?.privateNote)}</textarea></label></div><label>访客可见性<select name="visibility"><option value="private" ${entry?.visibility !== "public" ? "selected" : ""}>私密</option><option value="public" ${entry?.visibility === "public" ? "selected" : ""}>公开</option></select></label><div class="form-actions"><button class="primary-button" type="submit">${entry ? "保存站点" : "添加站点"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
+}
+
+function subcategoryForm(): string {
+  return modalShell("新建子分类", `<form id="subcategory-form" class="stack-form"><label>子分类名称<input name="name" required maxlength="80" autofocus /></label><p class="form-hint">创建后，添加站点时会自动带入该子分类。</p><div class="form-actions"><button class="primary-button" type="submit">创建子分类</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
+}
+
+function remindersModal(): string {
+  const content = state.reminders.length
+    ? `<div class="reminder-list">${state.reminders.map((reminder) => {
+      const due = reminder.nextReminderAt ? new Date(reminder.nextReminderAt).toLocaleDateString("zh-CN", { month: "short", day: "numeric" }) : "今天";
+      return `<article class="reminder-item"><span class="reminder-icon">${escape(reminder.icon)}</span><div><strong>${escape(reminder.title)}</strong><p>${escape(reminder.categoryName)} · ${due}</p><a href="${escape(reminder.url)}" target="_blank" rel="noopener noreferrer">打开站点 ↗</a></div>${actionButton("完成签到", "check-in", reminder.id, "", "primary-button compact")}</article>`;
+    }).join("")}</div>`
+    : `<div class="reminder-empty"><span aria-hidden="true">✓</span><h3>暂时没有待签到项目</h3></div>`;
+  return modalShell("待签到", content);
+}
+
+function modal(): string {
+  if (state.modal === "category") return categoryForm();
+  if (state.modal === "entry") return entryForm(state.navigation?.categories ?? []);
+  if (state.modal === "subcategory") return subcategoryForm();
+  if (state.modal === "reminders") return remindersModal();
+  return "";
+}
+
+function renderPublicView() {
+  if (!state.publicNavigation) return;
+  state.isManaging = false;
+  app.innerHTML = navigationPage(state.publicNavigation, false);
+  bindNavigationEvents(false);
+}
+
+async function renderPublic() {
+  try {
+    state.publicNavigation = await api<NavigationPayload>("/api/public/navigation", { headers: {} });
+    renderPublicView();
+  } catch (caught) {
+    renderFailure(caught);
+  }
+}
+
+function renderAdminView() {
+  if (!state.navigation) {
+    void renderAdmin();
+    return;
+  }
+  app.innerHTML = navigationPage(state.navigation, true);
+  bindNavigationEvents(true);
+  bindAdminEvents();
+}
+
+async function renderAdmin() {
+  try {
+    const auth = await api<{ authenticated: boolean }>("/api/auth/me", { headers: {} });
+    if (!auth.authenticated) return renderLogin();
+    const [navigation, reminderData] = await Promise.all([
+      api<NavigationPayload>("/api/admin/navigation", { headers: {} }),
+      api<{ reminders: Reminder[] }>("/api/admin/reminders", { headers: {} }),
+    ]);
+    state.navigation = navigation;
+    state.reminders = reminderData.reminders;
+    renderAdminView();
+  } catch (caught) {
+    renderFailure(caught);
+  }
+}
+
+function renderFailure(caught: unknown) {
+  const message = caught instanceof Error ? caught.message : "页面暂时不可用。";
+  app.innerHTML = navigationShell(`<section class="empty-state page-state"><span>!</span><h1>暂时无法加载</h1><p>${escape(message)}</p><button class="primary-button" type="button" id="retry">重试</button></section>`);
+  document.querySelector("#retry")?.addEventListener("click", () => {
+    if (location.pathname === "/admin") void renderAdmin();
+    else void renderPublic();
+  });
+}
+
+function renderLogin() {
+  state.isManaging = false;
+  app.innerHTML = navigationShell(`<section class="auth-shell"><form id="login-form" class="auth-card"><p class="eyebrow">ADMIN ONLY</p><h1>管理员登录</h1><label class="sr-only" for="admin-password">请输入密码</label><input id="admin-password" name="password" required type="password" autocomplete="current-password" placeholder="请输入密码" autofocus /><button class="primary-button" type="submit">登录</button><a class="quiet-link" href="/">返回公开导航</a></form></section>`);
+  app.querySelector<HTMLFormElement>("#login-form")!.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget as HTMLFormElement);
+    try {
+      await api("/api/auth/login", { method: "POST", body: JSON.stringify({ password: form.get("password") }) });
+      notice("登录成功。");
+      await renderAdmin();
+    } catch (caught) {
+      notice(messageOf(caught), "error");
+    }
+  });
+}
+
+function bindNavigationEvents(admin: boolean) {
+  app.querySelector<HTMLFormElement>("#search-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget as HTMLFormElement);
+    const query = String(form.get("query") ?? "").trim();
+    if (query) window.open(`${searchEngines[state.selectedEngine].url}${encodeURIComponent(query)}`, "_blank", "noopener,noreferrer");
+  });
+  app.querySelectorAll<HTMLButtonElement>("[data-engine]").forEach((node) => node.addEventListener("click", () => {
+    state.selectedEngine = node.dataset.engine as SearchEngine;
+    if (admin) renderAdminView();
+    else renderPublicView();
+  }));
+  app.querySelectorAll<HTMLButtonElement>("[data-category]").forEach((node) => node.addEventListener("click", () => {
+    state.selectedCategory = Number(node.dataset.category);
+    state.selectedSubcategory = null;
+    if (admin) renderAdminView();
+    else renderPublicView();
+  }));
+  app.querySelectorAll<HTMLButtonElement>("[data-subcategory]").forEach((node) => node.addEventListener("click", () => {
+    state.selectedSubcategory = node.dataset.subcategory || null;
+    if (admin) renderAdminView();
+    else renderPublicView();
+  }));
+  if (admin && state.isManaging) bindDragSorting();
+  app.querySelector<HTMLDivElement>(".modal-backdrop")?.addEventListener("click", (event) => {
+    if (event.target === event.currentTarget) {
+      state.modal = null;
+      renderAdminView();
+    }
+  });
+}
+
+type DraggedItem = { kind: "category" | "entry"; id: number; categoryId?: number; element: HTMLElement };
+
+function sameOrder(left: number[], right: number[]): boolean {
+  return left.length === right.length && left.every((id, index) => id === right[index]);
+}
+
+function moveDuringDrag(dragged: DraggedItem, target: HTMLElement, event: DragEvent) {
+  if (dragged.element === target || !target.parentElement) return;
+  const parent = target.parentElement;
+  const beforeRects = new Map([...parent.children].map((node) => [node, node.getBoundingClientRect()]));
+  const rect = target.getBoundingClientRect();
+  const targetCenterY = rect.top + rect.height / 2;
+  const isDifferentRow = Math.abs(event.clientY - targetCenterY) > rect.height / 4;
+  const placeBefore = dragged.kind === "category"
+    ? event.clientX < rect.left + rect.width / 2
+    : isDifferentRow ? event.clientY < targetCenterY : event.clientX < rect.left + rect.width / 2;
+  parent.insertBefore(dragged.element, placeBefore ? target : target.nextElementSibling);
+  [...parent.children].forEach((node) => {
+    const before = beforeRects.get(node);
+    if (!before) return;
+    const after = node.getBoundingClientRect();
+    const x = before.left - after.left;
+    const y = before.top - after.top;
+    if (!x && !y) return;
+    node.getAnimations().forEach((animation) => animation.cancel());
+    node.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "translate(0, 0)" }], { duration: 170, easing: "cubic-bezier(.2,.75,.25,1)" });
+  });
+}
+
+function orderedIdsFromDom(dragged: DraggedItem): number[] {
+  const navigation = state.navigation;
+  const container = dragged.element.parentElement;
+  if (!navigation || !container) return [];
+  const visible = [...container.children]
+    .filter((node): node is HTMLElement => node instanceof HTMLElement && node.dataset.dragKind === dragged.kind)
+    .filter((node) => dragged.kind !== "entry" || Number(node.dataset.dragCategoryId) === dragged.categoryId)
+    .map((node) => Number(node.dataset.dragId));
+  if (dragged.kind === "category" || !state.selectedSubcategory) return visible;
+  const selectedIds = [...visible];
+  return navigation.entries
+    .filter((entry) => entry.categoryId === dragged.categoryId)
+    .map((entry) => entry.subcategory === state.selectedSubcategory ? selectedIds.shift() ?? entry.id : entry.id);
+}
+
+function bindDragSorting() {
+  let dragged: DraggedItem | null = null;
+  const clearDragState = () => app.querySelectorAll<HTMLElement>(".is-dragging, .is-drag-target").forEach((node) => node.classList.remove("is-dragging", "is-drag-target"));
+  const dragImage = new Image();
+  dragImage.src = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
+  dragImage.alt = "";
+  dragImage.style.cssText = "position:fixed;top:-10px;left:-10px;width:1px;height:1px;opacity:0;pointer-events:none";
+
+  const bindContainer = (selector: string, kind: DraggedItem["kind"]) => {
+    app.querySelectorAll<HTMLElement>(selector).forEach((container) => {
+      container.addEventListener("dragover", (event) => {
+        if (!dragged || dragged.kind !== kind) return;
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+      });
+      container.addEventListener("drop", (event) => {
+        if (!dragged || dragged.kind !== kind || event.target !== event.currentTarget) return;
+        event.preventDefault();
+        void saveDraggedOrder(dragged);
+      });
+    });
+  };
+
+  bindContainer(".category-tabs", "category");
+  bindContainer(".navigation-grid", "entry");
+
+  app.querySelectorAll<HTMLElement>("[data-drag-kind]").forEach((node) => {
+    node.addEventListener("dragstart", (event) => {
+      const kind = node.dataset.dragKind;
+      if ((kind !== "category" && kind !== "entry") || (kind === "entry" && event.target instanceof Element && event.target.closest("button"))) {
+        event.preventDefault();
+        return;
+      }
+      dragged = { kind, id: Number(node.dataset.dragId), categoryId: node.dataset.dragCategoryId ? Number(node.dataset.dragCategoryId) : undefined, element: node };
+      node.classList.add("is-dragging");
+      if (event.dataTransfer) {
+        if (!dragImage.isConnected) document.body.append(dragImage);
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", String(dragged.id));
+        event.dataTransfer.setDragImage(dragImage, 0, 0);
+      }
+    });
+    node.addEventListener("dragend", () => {
+      dragImage.remove();
+      dragged = null;
+      clearDragState();
+    });
+    node.addEventListener("dragover", (event) => {
+      if (!dragged || dragged.element === node || dragged.kind !== node.dataset.dragKind || (dragged.kind === "entry" && dragged.categoryId !== Number(node.dataset.dragCategoryId))) return;
+      event.preventDefault();
+      node.classList.add("is-drag-target");
+      moveDuringDrag(dragged, node, event);
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+    });
+    node.addEventListener("dragleave", () => node.classList.remove("is-drag-target"));
+    node.addEventListener("drop", (event) => {
+      const current = dragged;
+      if (!current || current.kind !== node.dataset.dragKind || (current.kind === "entry" && current.categoryId !== Number(node.dataset.dragCategoryId))) return;
+      event.preventDefault();
+      void saveDraggedOrder(current);
+    });
+  });
+}
+
+async function saveDraggedOrder(dragged: DraggedItem) {
+  const navigation = state.navigation;
+  if (!navigation) return;
+  const previous = dragged.kind === "category"
+    ? navigation.categories.map((category) => category.id)
+    : navigation.entries.filter((entry) => entry.categoryId === dragged.categoryId).map((entry) => entry.id);
+  const ordered = orderedIdsFromDom(dragged);
+  if (!ordered.length || sameOrder(ordered, previous)) return;
+  try {
+    if (dragged.kind === "category") {
+      await api("/api/admin/categories/reorder", { method: "POST", body: JSON.stringify({ ids: ordered }) });
+    } else {
+      await api("/api/admin/entries/reorder", { method: "POST", body: JSON.stringify({ categoryId: dragged.categoryId, ids: ordered }) });
+    }
+    notice("排序已保存。");
+    await renderAdmin();
+  } catch (caught) {
+    notice(messageOf(caught), "error");
+    await renderAdmin();
+  }
+}
+
+function formValue(form: HTMLFormElement): Record<string, unknown> {
+  const result: Record<string, unknown> = Object.fromEntries(new FormData(form));
+  for (const key of ["subcategory", "note", "privateNote", "reminderIntervalDays"]) if (result[key] === "") result[key] = null;
+  return result;
+}
+
+function messageOf(caught: unknown): string {
+  return caught instanceof Error ? caught.message : "操作失败，请稍后重试。";
+}
+
+function closeModal() {
+  document.querySelector(".emoji-picker-backdrop")?.remove();
+  state.modal = null;
+  state.editingCategory = null;
+  state.editingEntry = null;
+  renderAdminView();
+}
+
+function normalizeSiteUrl(value: string): string | null {
+  try {
+    const raw = value.trim();
+    if (!raw) return null;
+    const knownHosts: Record<string, string> = {
+      deepseek: "www.deepseek.com", chatgpt: "chatgpt.com", openai: "openai.com", github: "github.com", google: "www.google.com", baidu: "www.baidu.com", bing: "www.bing.com", bilibili: "www.bilibili.com", zhihu: "www.zhihu.com", weibo: "weibo.com", douyin: "www.douyin.com", taobao: "www.taobao.com", jd: "www.jd.com", xiaohongshu: "www.xiaohongshu.com", cloudflare: "www.cloudflare.com", vercel: "vercel.com", netlify: "www.netlify.com",
+    };
+    const key = raw.toLowerCase().replace(/^@/, "");
+    const candidate = /^[a-z][a-z\d+.-]*:\/\//i.test(raw)
+      ? raw
+      : !raw.includes(".") && !raw.includes("/")
+        ? `https://${knownHosts[key] ?? `www.${key}.com`}`
+        : `https://${raw}`;
+    const parsed = new URL(candidate);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function imageIsAvailable(url: string): Promise<boolean> {
+  return await new Promise((resolve) => {
+    const image = new Image();
+    const timeout = window.setTimeout(() => finish(false), 6_000);
+    const finish = (available: boolean) => {
+      window.clearTimeout(timeout);
+      image.onload = null;
+      image.onerror = null;
+      resolve(available);
+    };
+    image.onload = () => finish(image.naturalWidth > 0 && image.naturalHeight > 0);
+    image.onerror = () => finish(false);
+    image.referrerPolicy = "no-referrer";
+    image.src = url;
+  });
+}
+
+function setEntryIcon(icon: string) {
+  const input = app.querySelector<HTMLInputElement>("#entry-icon");
+  const preview = app.querySelector<HTMLDivElement>("#entry-icon-preview");
+  if (!input || !preview) return;
+  input.value = icon;
+  preview.innerHTML = iconPreview(icon);
+}
+
+function openEmojiPicker() {
+  if (document.querySelector(".emoji-picker-backdrop")) return;
+  const backdrop = document.createElement("div");
+  backdrop.className = "emoji-picker-backdrop";
+  const close = () => backdrop.remove();
+  let page = 0;
+  const pageCount = Math.ceil(emojiOptions.length / emojiPageSize);
+  const renderPage = () => {
+    const start = page * emojiPageSize;
+    const choices = emojiOptions.slice(start, start + emojiPageSize);
+    backdrop.innerHTML = `<section class="emoji-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="emoji-picker-title"><div class="emoji-picker-heading"><h2 id="emoji-picker-title">选择 Emoji 图标</h2><button type="button" class="emoji-picker-close" aria-label="关闭 Emoji 选择">×</button></div><div class="emoji-picker-grid">${choices.map((emoji) => `<button type="button" data-emoji="${escape(emoji)}" aria-label="选择 ${escape(emoji)}">${escape(emoji)}</button>`).join("")}</div><div class="emoji-picker-pagination"><button type="button" data-emoji-page="previous" ${page === 0 ? "disabled" : ""}>上一页</button><span>${page + 1} / ${pageCount}</span><button type="button" data-emoji-page="next" ${page === pageCount - 1 ? "disabled" : ""}>下一页</button></div></section>`;
+    backdrop.querySelector<HTMLButtonElement>(".emoji-picker-close")?.addEventListener("click", close);
+    backdrop.querySelectorAll<HTMLButtonElement>("[data-emoji]").forEach((button) => button.addEventListener("click", () => {
+      setEntryIcon(button.dataset.emoji ?? "");
+      close();
+    }));
+    backdrop.querySelectorAll<HTMLButtonElement>("[data-emoji-page]").forEach((button) => button.addEventListener("click", () => {
+      page += button.dataset.emojiPage === "next" ? 1 : -1;
+      renderPage();
+    }));
+  };
+  backdrop.addEventListener("click", (event) => {
+    if (event.target === backdrop) close();
+  });
+  document.body.append(backdrop);
+  renderPage();
+}
+
+function bindIconPicker() {
+  app.querySelector<HTMLButtonElement>("[data-icon-action='emoji']")?.addEventListener("click", () => {
+    openEmojiPicker();
+  });
+  app.querySelector<HTMLButtonElement>("[data-icon-action='find']")?.addEventListener("click", async (buttonEvent) => {
+    const button = buttonEvent.currentTarget as HTMLButtonElement;
+    const siteInput = app.querySelector<HTMLInputElement>("#entry-url");
+    if (!siteInput?.value.trim()) {
+      notice("请先填写链接 URL。", "error");
+      return;
+    }
+    const normalized = normalizeSiteUrl(siteInput.value);
+    const iconUrl = normalized ? iconFromLink(normalized) : "";
+    if (!normalized || !iconUrl) {
+      notice("链接 URL 无效，无法获取图标。", "error");
+      return;
+    }
+    button.disabled = true;
+    button.textContent = "…";
+    try {
+      if (!await imageIsAvailable(iconUrl)) {
+        notice("没有找到该站点的图标，请选择 Emoji。", "error");
+        return;
+      }
+      siteInput.value = normalized;
+      setEntryIcon(iconUrl);
+      notice("已获取站点图标。");
+    } finally {
+      button.disabled = false;
+      button.textContent = "🪄";
+    }
+  });
+}
+
+function bindAdminEvents() {
+  app.querySelector<HTMLFormElement>("#category-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      const editing = state.editingCategory;
+      await api(editing ? `/api/admin/categories/${editing.id}` : "/api/admin/categories", { method: editing ? "PUT" : "POST", body: JSON.stringify(formValue(event.currentTarget as HTMLFormElement)) });
+      state.modal = null;
+      state.editingCategory = null;
+      notice("分类已保存。");
+      await renderAdmin();
+    } catch (caught) {
+      notice(messageOf(caught), "error");
+    }
+  });
+  app.querySelector<HTMLFormElement>("#entry-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      const editing = state.editingEntry;
+      await api(editing ? `/api/admin/entries/${editing.id}` : "/api/admin/entries", { method: editing ? "PUT" : "POST", body: JSON.stringify(formValue(event.currentTarget as HTMLFormElement)) });
+      state.modal = null;
+      state.editingEntry = null;
+      notice("站点已保存。");
+      await renderAdmin();
+    } catch (caught) {
+      notice(messageOf(caught), "error");
+    }
+  });
+  app.querySelector<HTMLSelectElement>("#entry-category")?.addEventListener("change", (event) => {
+    const subcategory = app.querySelector<HTMLSelectElement>("#entry-subcategory");
+    if (subcategory) subcategory.innerHTML = subcategoryOptions(Number((event.currentTarget as HTMLSelectElement).value), null);
+  });
+  bindIconPicker();
+  app.querySelector<HTMLFormElement>("#subcategory-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!state.selectedCategory) return;
+    try {
+      const values = formValue(event.currentTarget as HTMLFormElement);
+      await api("/api/admin/subcategories", { method: "POST", body: JSON.stringify({ ...values, categoryId: state.selectedCategory }) });
+      state.selectedSubcategory = String(values.name);
+      state.modal = null;
+      notice("子分类已创建。");
+      await renderAdmin();
+    } catch (caught) {
+      notice(messageOf(caught), "error");
+    }
+  });
+  app.querySelectorAll<HTMLButtonElement>("[data-action]").forEach((node) => node.addEventListener("click", () => void handleAdminAction(node)));
+}
+
+async function handleAdminAction(node: HTMLButtonElement) {
+  const action = node.dataset.action ?? "";
+  const id = Number(node.dataset.id);
+  if (action === "logout") {
+    try {
+      await api("/api/auth/logout", { method: "POST", body: "{}" });
+      notice("已退出。");
+      renderLogin();
+    } catch (caught) {
+      notice(messageOf(caught), "error");
+    }
+    return;
+  }
+  if (action === "toggle-manage") {
+    state.isManaging = !state.isManaging;
+    state.modal = null;
+    state.editingCategory = null;
+    state.editingEntry = null;
+    renderAdminView();
+    return;
+  }
+  if (action === "open-reminders") {
+    state.modal = "reminders";
+    renderAdminView();
+    return;
+  }
+  if (action === "close-modal") {
+    closeModal();
+    return;
+  }
+  if (action === "new-category") {
+    state.editingCategory = null;
+    state.modal = "category";
+    renderAdminView();
+    return;
+  }
+  if (action === "edit-category") {
+    state.editingCategory = state.navigation?.categories.find((item) => item.id === id) ?? null;
+    state.modal = "category";
+    renderAdminView();
+    return;
+  }
+  if (action === "new-entry") {
+    state.editingEntry = null;
+    state.modal = "entry";
+    renderAdminView();
+    return;
+  }
+  if (action === "new-subcategory") {
+    state.modal = "subcategory";
+    renderAdminView();
+    return;
+  }
+  if (action === "edit-entry") {
+    state.editingEntry = state.navigation?.entries.find((item) => item.id === id) ?? null;
+    state.modal = "entry";
+    renderAdminView();
+    return;
+  }
+  try {
+    if (action === "delete-category") {
+      if (!confirm("删除空分类？分类中的站点必须先移动或删除。")) return;
+      await api(`/api/admin/categories/${id}`, { method: "DELETE", body: "{}" });
+    } else if (action === "delete-entry") {
+      if (!confirm("删除此站点？")) return;
+      await api(`/api/admin/entries/${id}`, { method: "DELETE", body: "{}" });
+    } else if (action === "check-in") {
+      await api(`/api/admin/entries/${id}/check-in`, { method: "POST", body: "{}" });
+    } else {
+      return;
+    }
+    notice(action === "check-in" ? "已记录本次签到。" : "已更新。");
+    await renderAdmin();
+  } catch (caught) {
+    notice(messageOf(caught), "error");
+  }
+}
+
+function boot() {
+  if (location.pathname === "/admin") void renderAdmin();
+  else void renderPublic();
+}
+
+boot();

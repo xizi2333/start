@@ -1,0 +1,42 @@
+export type Visibility = "public" | "private";
+
+export interface Category {
+  id: number;
+  name: string;
+  sortOrder: number;
+  visibility: Visibility;
+}
+
+export interface Subcategory {
+  id: number;
+  categoryId: number;
+  name: string;
+  sortOrder: number;
+}
+
+export interface Entry {
+  id: number;
+  categoryId: number;
+  subcategory: string | null;
+  title: string;
+  url: string;
+  icon: string;
+  note: string | null;
+  privateNote?: string | null;
+  visibility: Visibility;
+  sortOrder: number;
+  reminderIntervalDays: number | null;
+  nextReminderAt: number | null;
+  lastCheckedAt: number | null;
+}
+
+export interface NavigationPayload {
+  categories: Category[];
+  subcategories: Subcategory[];
+  entries: Entry[];
+}
+
+export interface Reminder extends Entry {
+  categoryName: string;
+  overdue: boolean;
+}
