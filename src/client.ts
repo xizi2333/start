@@ -48,6 +48,7 @@ async function api<T>(url: string, options: RequestInit = {}): Promise<T> {
     ...options,
     headers: { "content-type": "application/json", ...(options.headers ?? {}) },
     credentials: "same-origin",
+    cache: "no-store",
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new ApiError(payload.error ?? "请求失败，请稍后重试。");
@@ -355,15 +356,25 @@ function renderFailure(caught: unknown) {
 function renderLogin() {
   state.isManaging = false;
   app.innerHTML = navigationShell(`<section class="auth-shell"><form id="login-form" class="auth-card"><p class="eyebrow">ADMIN ONLY</p><h1>管理员登录</h1><label class="sr-only" for="admin-password">请输入密码</label><input id="admin-password" name="password" required type="password" autocomplete="current-password" placeholder="请输入密码" autofocus /><button class="primary-button" type="submit">登录</button><a class="quiet-link" href="/">返回公开导航</a></form></section>`);
-  app.querySelector<HTMLFormElement>("#login-form")!.addEventListener("submit", async (event) => {
+  const loginForm = app.querySelector<HTMLFormElement>("#login-form");
+  loginForm?.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const form = new FormData(event.currentTarget as HTMLFormElement);
+    const currentForm = event.currentTarget as HTMLFormElement;
+    const form = new FormData(currentForm);
+    const submitButton = currentForm.querySelector<HTMLButtonElement>("button[type=\"submit\"]");
+    if (submitButton) {
+      submitButton.disabled = true;
+      submitButton.textContent = "登录中…";
+    }
     try {
       await api("/api/auth/login", { method: "POST", body: JSON.stringify({ password: form.get("password") }) });
-      notice("登录成功。");
-      await renderAdmin();
+      window.location.replace("/admin");
     } catch (caught) {
       notice(messageOf(caught), "error");
+      if (submitButton) {
+        submitButton.disabled = false;
+        submitButton.textContent = "登录";
+      }
     }
   });
 }

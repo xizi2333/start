@@ -269,14 +269,15 @@ async function adminApi(request: Request, env: Env, path: string): Promise<Respo
 async function authApi(request: Request, env: Env, path: string): Promise<Response> {
   if (path === "/api/auth/me" && request.method === "GET") return json({ authenticated: await hasActiveSession(request, env) });
   if (path === "/api/auth/login" && request.method === "POST") {
-    const originError = assertSameOrigin(request); if (originError) return originError;
+    const origin = request.headers.get("origin");
+    if (origin && origin !== new URL(request.url).origin) return error("请求来源无效。", 403);
     if (await loginRateLimited(request, env)) return error("登录尝试过多，请 15 分钟后再试。", 429);
     const submittedPassword = password((await body(request))?.password);
     if (!submittedPassword || !await validAdminPassword(submittedPassword, env)) {
       await recordFailedLogin(request, env); return error("密码输入错误，请重新输入。", 401);
     }
     await clearLoginAttempts(request, env);
-    const session = await createSession(env);
+    const session = await createSession(env, new URL(request.url).protocol === "https:");
     return json({ ok: true }, { headers: { "set-cookie": session.cookie } });
   }
   if (path === "/api/auth/logout" && request.method === "POST") {

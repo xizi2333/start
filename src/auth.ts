@@ -46,8 +46,9 @@ function newToken(): string {
   return base64Url(crypto.getRandomValues(new Uint8Array(32)).buffer as ArrayBuffer);
 }
 
-function sessionCookie(token: string, maxAge = SESSION_DURATION_SECONDS): string {
-  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAge}`;
+function sessionCookie(token: string, maxAge = SESSION_DURATION_SECONDS, secure = true): string {
+  const secureAttribute = secure ? "; Secure" : "";
+  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly${secureAttribute}; SameSite=Lax; Path=/; Max-Age=${maxAge}`;
 }
 
 export async function validAdminPassword(password: string, config: AuthConfig): Promise<boolean> {
@@ -72,11 +73,11 @@ export async function clearLoginAttempts(request: Request, config: AuthConfig): 
   await config.DB.prepare("DELETE FROM login_attempts WHERE key_hash = ?").bind(key).run();
 }
 
-export async function createSession(config: AuthConfig): Promise<{ token: string; cookie: string }> {
+export async function createSession(config: AuthConfig, secure = true): Promise<{ token: string; cookie: string }> {
   const token = newToken(); const now = Date.now(); const expiresAt = now + SESSION_DURATION_SECONDS * 1000;
   await config.DB.prepare("INSERT INTO admin_sessions (id, token_hash, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?)")
     .bind(crypto.randomUUID(), await secretHash(token, config.SESSION_TOKEN_PEPPER), now, expiresAt, now).run();
-  return { token, cookie: sessionCookie(token) };
+  return { token, cookie: sessionCookie(token, SESSION_DURATION_SECONDS, secure) };
 }
 
 export async function hasActiveSession(request: Request, config: AuthConfig): Promise<boolean> {
@@ -90,5 +91,5 @@ export async function hasActiveSession(request: Request, config: AuthConfig): Pr
 export async function revokeSession(request: Request, config: AuthConfig): Promise<string> {
   const token = cookies(request)[SESSION_COOKIE];
   if (token) await config.DB.prepare("DELETE FROM admin_sessions WHERE token_hash = ?").bind(await secretHash(token, config.SESSION_TOKEN_PEPPER)).run();
-  return sessionCookie("", 0);
+  return sessionCookie("", 0, new URL(request.url).protocol === "https:");
 }

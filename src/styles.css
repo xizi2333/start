@@ -76,7 +76,7 @@ input:focus, select:focus, textarea:focus { border-color: #3b82f6; box-shadow: 0
 .visibility.public { color: #177352; background: #dff6ea; }
 .visibility.private { color: #63718a; background: #e9eef6; }
 
-.navigation-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(224px, 252px)); justify-content: center; gap: 14px; }
+.navigation-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); justify-content: stretch; gap: 14px; }
 .nav-card { position: relative; min-height: 150px; overflow: hidden; border: 1px solid #dce5f2; border-radius: 18px; background: #fff; box-shadow: 0 10px 24px #253c570b; transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; }
 .nav-card:hover { transform: translateY(-4px); border-color: #b7cbed; box-shadow: 0 18px 32px #263c5a18; }
 .nav-card.is-managing { border-color: #b7cae9; }
