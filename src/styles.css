@@ -11,6 +11,7 @@ body { min-width: 320px; min-height: 100dvh; margin: 0; background: radial-gradi
 button, input, select, textarea { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; }
+button:disabled { cursor: wait; opacity: .65; }
 a { color: inherit; }
 input, select, textarea { width: 100%; min-height: 46px; border: 1px solid #cbd7e9; border-radius: 12px; padding: 11px 13px; color: #17243b; background: #fff; outline: none; transition: border-color .16s ease, box-shadow .16s ease; }
 textarea { min-height: 78px; resize: vertical; }
@@ -213,3 +214,4 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
 }
+

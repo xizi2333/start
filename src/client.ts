@@ -37,6 +37,8 @@ const state: {
   editingEntry: null,
 };
 
+let mutationPending = false;
+
 class ApiError extends Error {
   constructor(message: string) {
     super(message);
@@ -65,6 +67,38 @@ function notice(message: string, kind: "success" | "error" = "success") {
   node.textContent = message;
   document.body.append(node);
   window.setTimeout(() => node.remove(), 3_500);
+}
+
+function beginMutation(target?: HTMLFormElement | HTMLButtonElement, label = "处理中…"): boolean {
+  if (mutationPending) return false;
+  mutationPending = true;
+  if (!target) return true;
+
+  target.dataset.mutationPending = "true";
+  target.setAttribute("aria-busy", "true");
+  const button = target instanceof HTMLFormElement ? target.querySelector<HTMLButtonElement>("button[type=\"submit\"]") : target;
+  if (button) {
+    button.dataset.idleLabel = button.textContent ?? "";
+    button.disabled = true;
+    button.textContent = label;
+  }
+  return true;
+}
+
+function endMutation(target?: HTMLFormElement | HTMLButtonElement) {
+  mutationPending = false;
+  if (!target) return;
+
+  target.removeAttribute("aria-busy");
+  delete target.dataset.mutationPending;
+  const button = target instanceof HTMLFormElement ? target.querySelector<HTMLButtonElement>("button[type=\"submit\"]") : target;
+  if (button) {
+    button.disabled = false;
+    if (button.dataset.idleLabel !== undefined) {
+      button.textContent = button.dataset.idleLabel;
+      delete button.dataset.idleLabel;
+    }
+  }
 }
 
 function actionButton(label: string, action: string, id?: number, extra = "", className = "control-button"): string {
@@ -544,6 +578,7 @@ async function saveDraggedOrder(dragged: DraggedItem) {
     : navigation.entries.filter((entry) => entry.categoryId === dragged.categoryId).map((entry) => entry.id);
   const ordered = orderedIdsFromDom(dragged);
   if (!ordered.length || sameOrder(ordered, previous)) return;
+  if (!beginMutation()) return;
   try {
     if (dragged.kind === "category") {
       await api("/api/admin/categories/reorder", { method: "POST", body: JSON.stringify({ ids: ordered }) });
@@ -555,6 +590,8 @@ async function saveDraggedOrder(dragged: DraggedItem) {
   } catch (caught) {
     notice(messageOf(caught), "error");
     await renderAdmin();
+  } finally {
+    endMutation();
   }
 }
 
@@ -688,28 +725,36 @@ function bindIconPicker() {
 function bindAdminEvents() {
   app.querySelector<HTMLFormElement>("#category-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
+    if (!beginMutation(form, "保存中…")) return;
     try {
       const editing = state.editingCategory;
-      await api(editing ? `/api/admin/categories/${editing.id}` : "/api/admin/categories", { method: editing ? "PUT" : "POST", body: JSON.stringify(formValue(event.currentTarget as HTMLFormElement)) });
+      await api(editing ? `/api/admin/categories/${editing.id}` : "/api/admin/categories", { method: editing ? "PUT" : "POST", body: JSON.stringify(formValue(form)) });
       state.modal = null;
       state.editingCategory = null;
       notice("分类已保存。");
       await renderAdmin();
     } catch (caught) {
       notice(messageOf(caught), "error");
+    } finally {
+      endMutation(form);
     }
   });
   app.querySelector<HTMLFormElement>("#entry-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
+    if (!beginMutation(form, "保存中…")) return;
     try {
       const editing = state.editingEntry;
-      await api(editing ? `/api/admin/entries/${editing.id}` : "/api/admin/entries", { method: editing ? "PUT" : "POST", body: JSON.stringify(formValue(event.currentTarget as HTMLFormElement)) });
+      await api(editing ? `/api/admin/entries/${editing.id}` : "/api/admin/entries", { method: editing ? "PUT" : "POST", body: JSON.stringify(formValue(form)) });
       state.modal = null;
       state.editingEntry = null;
       notice("站点已保存。");
       await renderAdmin();
     } catch (caught) {
       notice(messageOf(caught), "error");
+    } finally {
+      endMutation(form);
     }
   });
   app.querySelector<HTMLSelectElement>("#entry-category")?.addEventListener("change", (event) => {
@@ -719,11 +764,13 @@ function bindAdminEvents() {
   bindIconPicker();
   app.querySelector<HTMLFormElement>("#subcategory-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
+    if (!beginMutation(form, "保存中…")) return;
     try {
       const editing = state.editingSubcategory;
       const categoryId = editing?.categoryId ?? state.selectedCategory;
       if (!categoryId) return;
-      const values = formValue(event.currentTarget as HTMLFormElement);
+      const values = formValue(form);
       await api(editing ? `/api/admin/subcategories/${editing.id}` : "/api/admin/subcategories", { method: editing ? "PUT" : "POST", body: JSON.stringify({ ...values, categoryId }) });
       state.selectedSubcategory = String(values.name);
       state.modal = null;
@@ -732,6 +779,8 @@ function bindAdminEvents() {
       await renderAdmin();
     } catch (caught) {
       notice(messageOf(caught), "error");
+    } finally {
+      endMutation(form);
     }
   });
   app.querySelectorAll<HTMLButtonElement>("[data-action]").forEach((node) => node.addEventListener("click", () => void handleAdminAction(node)));
@@ -741,12 +790,15 @@ async function handleAdminAction(node: HTMLButtonElement) {
   const action = node.dataset.action ?? "";
   const id = Number(node.dataset.id);
   if (action === "logout") {
+    if (!beginMutation(node, "退出中…")) return;
     try {
       await api("/api/auth/logout", { method: "POST", body: "{}" });
       notice("已退出。");
       renderLogin();
     } catch (caught) {
       notice(messageOf(caught), "error");
+    } finally {
+      endMutation(node);
     }
     return;
   }
@@ -805,22 +857,24 @@ async function handleAdminAction(node: HTMLButtonElement) {
     renderAdminView();
     return;
   }
+  if (action === "delete-category" && !confirm("删除空分类？分类中的站点必须先移动或删除。")) return;
+  if (action === "delete-entry" && !confirm("删除此站点？")) return;
+  if (!["delete-category", "delete-entry", "check-in"].includes(action)) return;
+  if (!beginMutation(node, "处理中…")) return;
   try {
     if (action === "delete-category") {
-      if (!confirm("删除空分类？分类中的站点必须先移动或删除。")) return;
       await api(`/api/admin/categories/${id}`, { method: "DELETE", body: "{}" });
     } else if (action === "delete-entry") {
-      if (!confirm("删除此站点？")) return;
       await api(`/api/admin/entries/${id}`, { method: "DELETE", body: "{}" });
-    } else if (action === "check-in") {
-      await api(`/api/admin/entries/${id}/check-in`, { method: "POST", body: "{}" });
     } else {
-      return;
+      await api(`/api/admin/entries/${id}/check-in`, { method: "POST", body: "{}" });
     }
     notice(action === "check-in" ? "已记录本次签到。" : "已更新。");
     await renderAdmin();
   } catch (caught) {
     notice(messageOf(caught), "error");
+  } finally {
+    endMutation(node);
   }
 }
 
@@ -830,3 +884,4 @@ function boot() {
 }
 
 boot();
+
