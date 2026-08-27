@@ -209,6 +209,24 @@ function internalSearchPanel(navigation: NavigationPayload, admin: boolean): str
   </section>`;
 }
 
+function refreshInternalSearchPanel(navigation: NavigationPayload, admin: boolean) {
+  const current = app.querySelector<HTMLElement>(".internal-search-results");
+  const next = internalSearchPanel(navigation, admin);
+  if (current) {
+    if (next) current.outerHTML = next;
+    else current.remove();
+    return;
+  }
+  if (next) app.querySelector<HTMLFormElement>("#search-form")?.insertAdjacentHTML("afterend", next);
+}
+
+function focusSearchInput() {
+  const input = app.querySelector<HTMLInputElement>("#search-query");
+  if (!input) return;
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+}
+
 function categoryTools(category: Category | undefined, subcategory: Subcategory | undefined): string {
   if (!state.isManaging) return "";
   if (!category) return `<div class="manage-toolbar"><p>从分类开始整理你的导航。</p>${actionButton("新建分类", "new-category", undefined, "", "primary-button")}</div>`;
@@ -462,9 +480,18 @@ function bindNavigationEvents(admin: boolean) {
       state.internalSearchQuery = query;
       if (admin) renderAdminView();
       else renderPublicView();
+      focusSearchInput();
       return;
     }
     if (query) window.open(`${searchEngines[state.selectedEngine].url}${encodeURIComponent(query)}`, "_blank", "noopener,noreferrer");
+  });
+  const searchInput = app.querySelector<HTMLInputElement>("#search-query");
+  searchInput?.addEventListener("input", () => {
+    if (state.selectedEngine !== "internal") return;
+    const navigation = admin ? state.navigation : state.publicNavigation;
+    if (!navigation) return;
+    state.internalSearchQuery = searchInput.value;
+    refreshInternalSearchPanel(navigation, admin);
   });
   app.querySelectorAll<HTMLButtonElement>("[data-engine]").forEach((node) => node.addEventListener("click", () => {
     state.selectedEngine = node.dataset.engine as SearchEngine;

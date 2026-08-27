@@ -29,9 +29,9 @@ input:focus, select:focus, textarea:focus { border-color: #3b82f6; box-shadow: 0
 .header-reminder span { display: grid; width: 19px; height: 19px; place-items: center; border-radius: 50%; color: #fff; background: #e05d5d; font-size: 11px; }
 
 .eyebrow, .section-kicker, .toolbar-label { margin: 0 0 10px; color: #4879c8; font-size: 11px; font-weight: 850; letter-spacing: .14em; }
-.search-area { width: min(920px, calc(100% - 40px)); margin: clamp(44px, 8vw, 94px) auto 44px; }
+.search-area { width: min(1320px, calc(100% - 40px)); margin: clamp(44px, 8vw, 94px) auto 44px; }
 .engine-tabs { display: flex; justify-content: center; gap: 8px; margin: 0 0 9px; }
-.engine-tab { min-height: 38px; border: 1px solid transparent; border-radius: 9px; padding: 0 15px; color: #667791; background: transparent; font-size: 14px; font-weight: 780; transition: color .16s ease, background .16s ease, border-color .16s ease; }
+.engine-tab { min-height: 40px; border: 1px solid transparent; border-radius: 9px; padding: 0 16px; color: #667791; background: transparent; font-size: 15px; font-weight: 780; transition: color .16s ease, background .16s ease, border-color .16s ease; }
 .engine-tab:hover { color: #2d62bd; background: #edf4ff; }
 .engine-tab.active { border-color: #cadbf5; color: #285fbd; background: #eef5ff; }
 .search-form { display: grid; grid-template-columns: 1fr auto; gap: 9px; margin: 0 auto; padding: 8px; border: 1px solid #dbe5f2; border-radius: 17px; background: #ffffffdb; box-shadow: 0 16px 38px #5e77901a; }
