@@ -5,9 +5,10 @@ const app = document.querySelector<HTMLElement>("#app")!;
 
 type Modal = "category" | "entry" | "subcategory" | "reminders" | null;
 const searchEngines = {
-  google: { label: "Google", url: "https://www.google.com/search?q=" },
+  internal: { label: "站内", url: "" },
+  google: { label: "谷歌", url: "https://www.google.com/search?q=" },
   baidu: { label: "百度", url: "https://www.baidu.com/s?wd=" },
-  bing: { label: "Bing", url: "https://cn.bing.com/search?q=" },
+  bing: { label: "必应", url: "https://cn.bing.com/search?q=" },
 } as const;
 type SearchEngine = keyof typeof searchEngines;
 
@@ -18,6 +19,7 @@ const state: {
   selectedCategory: number | null;
   selectedSubcategory: string | null;
   selectedEngine: SearchEngine;
+  internalSearchQuery: string;
   isManaging: boolean;
   modal: Modal;
   editingCategory: Category | null;
@@ -29,7 +31,8 @@ const state: {
   reminders: [],
   selectedCategory: null,
   selectedSubcategory: null,
-  selectedEngine: "google",
+  selectedEngine: "internal",
+  internalSearchQuery: "",
   isManaging: false,
   modal: null,
   editingCategory: null,
@@ -170,6 +173,42 @@ function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string
   </article>`;
 }
 
+function internalSearchResults(navigation: NavigationPayload, admin: boolean, query: string): Array<{ entry: Entry; categoryName: string }> {
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  if (!normalizedQuery) return [];
+  const categoryNames = new Map<number, string>(
+    navigation.categories
+      .filter((category) => admin || category.visibility === "public")
+      .map((category): [number, string] => [category.id, category.name]),
+  );
+  return navigation.entries
+    .filter((entry) => {
+      const categoryName = categoryNames.get(entry.categoryId);
+      if (!categoryName || (!admin && entry.visibility !== "public")) return false;
+      return [entry.title, entry.url, entry.note ?? "", categoryName, entry.subcategory ?? ""]
+        .some((value) => value.toLocaleLowerCase().includes(normalizedQuery));
+    })
+    .map((entry) => ({ entry, categoryName: categoryNames.get(entry.categoryId)! }));
+}
+
+function internalSearchPanel(navigation: NavigationPayload, admin: boolean): string {
+  const query = state.internalSearchQuery.trim();
+  if (state.selectedEngine !== "internal" || !query) return "";
+  const results = internalSearchResults(navigation, admin, query);
+  const resultItems = results.map(({ entry, categoryName }) => {
+    const location = entry.subcategory ? `${categoryName} / ${entry.subcategory}` : categoryName;
+    return `<a class="internal-search-result" href="${escape(entry.url)}" target="_blank" rel="noopener noreferrer">
+      ${cardIcon(entry)}
+      <span class="internal-search-result-body"><strong class="internal-search-result-title">${escape(entry.title)}</strong><span class="internal-search-result-meta">${escape(location)} · ${escape(entry.url)}</span></span>
+      <span class="internal-search-result-arrow" aria-hidden="true">↗</span>
+    </a>`;
+  }).join("");
+  return `<section class="internal-search-results" aria-live="polite" aria-label="站内搜索结果">
+    <div class="internal-search-heading"><h2>站内搜索</h2><span>${results.length ? `找到 ${results.length} 个结果` : "没有找到匹配的导航站"}</span></div>
+    ${results.length ? `<div class="internal-search-result-list">${resultItems}</div>` : `<p class="internal-search-empty">可以换个名称、网址或分类关键词试试。</p>`}
+  </section>`;
+}
+
 function categoryTools(category: Category | undefined, subcategory: Subcategory | undefined): string {
   if (!state.isManaging) return "";
   if (!category) return `<div class="manage-toolbar"><p>从分类开始整理你的导航。</p>${actionButton("新建分类", "new-category", undefined, "", "primary-button")}</div>`;
@@ -218,13 +257,14 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
     : "";
 
   return navigationShell(`<main>
-    <section class="search-area" aria-label="网页搜索">
+    <section class="search-area" aria-label="站内与网页搜索">
       <div class="engine-tabs" role="tablist" aria-label="选择搜索引擎">${(Object.keys(searchEngines) as SearchEngine[]).map((engine) => `<button class="engine-tab ${state.selectedEngine === engine ? "active" : ""}" type="button" data-engine="${engine}" role="tab" aria-selected="${state.selectedEngine === engine}">${searchEngines[engine].label}</button>`).join("")}</div>
       <form id="search-form" class="search-form">
         <label class="sr-only" for="search-query">搜索关键词</label>
-        <input id="search-query" name="query" autocomplete="off" placeholder="搜索网页、知识或灵感…" maxlength="200" />
+        <input id="search-query" name="query" autocomplete="off" placeholder="${state.selectedEngine === "internal" ? "搜索导航站名称、网址或分类…" : "搜索网页、知识或灵感…"}" value="${state.selectedEngine === "internal" ? escape(state.internalSearchQuery) : ""}" maxlength="200" />
         <button class="primary-button search-submit" type="submit">搜索</button>
       </form>
+      ${internalSearchPanel(navigation, admin)}
     </section>
     ${content}
   </main>
@@ -418,10 +458,17 @@ function bindNavigationEvents(admin: boolean) {
     event.preventDefault();
     const form = new FormData(event.currentTarget as HTMLFormElement);
     const query = String(form.get("query") ?? "").trim();
+    if (state.selectedEngine === "internal") {
+      state.internalSearchQuery = query;
+      if (admin) renderAdminView();
+      else renderPublicView();
+      return;
+    }
     if (query) window.open(`${searchEngines[state.selectedEngine].url}${encodeURIComponent(query)}`, "_blank", "noopener,noreferrer");
   });
   app.querySelectorAll<HTMLButtonElement>("[data-engine]").forEach((node) => node.addEventListener("click", () => {
     state.selectedEngine = node.dataset.engine as SearchEngine;
+    if (state.selectedEngine !== "internal") state.internalSearchQuery = "";
     if (admin) renderAdminView();
     else renderPublicView();
   }));
@@ -884,4 +931,3 @@ function boot() {
 }
 
 boot();
-
