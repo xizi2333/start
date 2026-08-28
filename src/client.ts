@@ -112,9 +112,10 @@ function actionButton(label: string, action: string, id?: number, extra = "", cl
 
 function navigationShell(content: string, admin = false): string {
   const adminTools = admin
-    ? `<a href="/" class="header-link">查看公开页</a>
-       <button class="header-action ${state.isManaging ? "is-active" : ""}" type="button" data-action="toggle-manage">${state.isManaging ? "完成管理" : "管理"}</button>
-       <button class="header-reminder" type="button" data-action="open-reminders">待签到${state.reminders.length ? `<span>${state.reminders.length}</span>` : ""}</button>
+      ? `<a href="/" class="header-link">查看公开页</a>
+         <button class="header-action ${state.isManaging ? "is-active" : ""}" type="button" data-action="toggle-manage">${state.isManaging ? "完成管理" : "管理"}</button>
+         <button class="header-link" type="button" data-action="open-reminder-settings">提醒邮箱</button>
+         <button class="header-reminder" type="button" data-action="open-reminders">待签到${state.reminders.length ? `<span>${state.reminders.length}</span>` : ""}</button>
        <button class="header-link" type="button" data-action="logout">退出</button>`
     : `<a href="/admin" class="header-action">管理</a>`;
   return `<header class="site-header"><a class="brand" href="/" aria-label="返回导航首页"><span class="brand-mark" aria-hidden="true">◆</span><span>个人导航</span></a><nav aria-label="页面操作">${adminTools}</nav></header>${content}`;
@@ -231,12 +232,11 @@ function focusSearchInput() {
 
 function categoryTools(category: Category | undefined, subcategory: Subcategory | undefined): string {
   if (!state.isManaging) return "";
-  if (!category) return `<div class="manage-toolbar"><p>从分类开始整理你的导航。</p><div class="toolbar-actions">${actionButton("提醒邮箱", "open-reminder-settings")}${actionButton("新建分类", "new-category", undefined, "", "primary-button")}</div></div>`;
+  if (!category) return `<div class="manage-toolbar"><p>从分类开始整理你的导航。</p>${actionButton("新建分类", "new-category", undefined, "", "primary-button")}</div>`;
   return `<div class="manage-toolbar">
     <div><span class="toolbar-label">正在管理</span><strong>${escape(category.name)}</strong><span class="visibility ${category.visibility}">${category.visibility === "public" ? "公开" : "私密"}</span></div>
     <div class="toolbar-actions">
       ${actionButton("添加站点", "new-entry", undefined, "", "primary-button")}
-      ${actionButton("提醒邮箱", "open-reminder-settings")}
       ${actionButton("新建分类", "new-category")}
       ${actionButton("新建子分类", "new-subcategory")}
       ${subcategory ? actionButton("编辑子分类", "edit-subcategory", subcategory.id) : ""}

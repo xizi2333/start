@@ -192,7 +192,7 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 @media (max-width: 760px) {
   .site-header, .content-section { width: min(100% - 28px, 1320px); }
   .site-header { min-height: 72px; }
-  .site-header nav { gap: 3px; }
+  .site-header nav { flex-wrap: wrap; justify-content: flex-end; gap: 3px; }
   .header-link, .header-action, .header-reminder { min-height: 36px; padding: 0 8px; font-size: 12px; }
   .header-reminder span { font-size: 10px; }
   .search-area { width: min(100% - 28px, 920px); margin: 36px auto; }
