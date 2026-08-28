@@ -42,3 +42,9 @@ export interface Reminder extends Entry {
   categoryName: string;
   overdue: boolean;
 }
+
+export interface ReminderSettings {
+  adminEmail: string | null;
+  deliveryConfigured: boolean;
+  storageReady: boolean;
+}

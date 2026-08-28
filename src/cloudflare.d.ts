@@ -19,4 +19,9 @@ interface Fetcher { fetch(input: RequestInfo | URL, init?: RequestInit): Promise
 
 interface ExecutionContext { waitUntil(promise: Promise<unknown>): void; passThroughOnException(): void; }
 
-interface ExportedHandler<Env = unknown> { fetch?(request: Request, env: Env, ctx: ExecutionContext): Response | Promise<Response>; }
+interface ScheduledController { scheduledTime: number; cron: string; noRetry(): void; }
+
+interface ExportedHandler<Env = unknown> {
+  fetch?(request: Request, env: Env, ctx: ExecutionContext): Response | Promise<Response>;
+  scheduled?(controller: ScheduledController, env: Env, ctx: ExecutionContext): void | Promise<void>;
+}

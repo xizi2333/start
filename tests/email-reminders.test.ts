@@ -1,0 +1,88 @@
+import { describe, expect, it, vi } from "vitest";
+import { beijingDateKey, sendScheduledReminderEmail, type DueEmailReminder, type ReminderEmailEnv } from "../src/email-reminders";
+
+function database(dueReminders: DueEmailReminder[]) {
+  const sentDates = new Set<string>();
+  const queries: string[] = [];
+  const db = {
+    prepare(query: string) {
+      queries.push(query);
+      let values: unknown[] = [];
+      const statement = {
+        bind(...bound: unknown[]) {
+          values = bound;
+          return statement;
+        },
+        async first() {
+          if (query.includes("FROM reminder_settings")) return { admin_email: "admin@example.com" };
+          if (query.includes("FROM reminder_email_deliveries")) return sentDates.has(String(values[0])) ? { delivery_date: values[0] } : null;
+          return null;
+        },
+        async all() {
+          if (query.includes("FROM entries")) {
+            return {
+              results: dueReminders.map((reminder) => ({ id: reminder.id, title: reminder.title, url: reminder.url, next_reminder_at: reminder.nextReminderAt })),
+              meta: {},
+            };
+          }
+          return { results: [], meta: {} };
+        },
+        async run() {
+          if (query.includes("INSERT OR IGNORE INTO reminder_email_deliveries")) sentDates.add(String(values[0]));
+          return { results: [], meta: {} };
+        },
+      };
+      return statement;
+    },
+  } as unknown as D1Database;
+  return { db, queries };
+}
+
+function environment(db: D1Database): ReminderEmailEnv {
+  return { DB: db, RESEND_API_KEY: "re_test", RESEND_FROM_EMAIL: "reminders@example.com" };
+}
+
+describe("签到邮件提醒", () => {
+  it("按北京时间生成每日发送日期", () => {
+    expect(beijingDateKey(Date.UTC(2026, 7, 27, 12))).toBe("2026-08-27");
+  });
+
+  it("每天汇总全部历史逾期项目，同一天不会重复发送", async () => {
+    const dueReminders: DueEmailReminder[] = [
+      { id: 1, title: "昨天遗漏的私密站点", url: "https://private.example.com/", nextReminderAt: 1_000 },
+      { id: 2, title: "今天到期的站点", url: "https://public.example.com/", nextReminderAt: 2_000 },
+    ];
+    const { db, queries } = database(dueReminders);
+    const requests: RequestInit[] = [];
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push(init ?? {});
+      return new Response(JSON.stringify({ id: "email_123" }), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    const firstTime = Date.UTC(2026, 7, 27, 12);
+
+    const first = await sendScheduledReminderEmail(environment(db), firstTime, fetcher);
+    const duplicate = await sendScheduledReminderEmail(environment(db), firstTime, fetcher);
+    const nextDay = await sendScheduledReminderEmail(environment(db), firstTime + 86_400_000, fetcher);
+
+    expect(first).toMatchObject({ status: "sent", reminderCount: 2 });
+    expect(duplicate).toMatchObject({ status: "skipped", reason: "already-sent" });
+    expect(nextDay).toMatchObject({ status: "sent", reminderCount: 2 });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    const payload = JSON.parse(String(requests[0].body));
+    expect(payload.html).toContain("昨天遗漏的私密站点");
+    expect(payload.html).toContain("https://private.example.com/");
+    expect(new Headers(requests[0].headers).get("idempotency-key")).toBe("navigation-check-in-2026-08-27");
+    const reminderQuery = queries.find((query) => query.includes("FROM entries"));
+    expect(reminderQuery).toContain("next_reminder_at <= ?");
+    expect(reminderQuery).not.toContain("visibility");
+  });
+
+  it("全部完成签到后不会调用 Resend", async () => {
+    const { db } = database([]);
+    const fetcher = vi.fn(async () => new Response("{}", { status: 200 }));
+    const result = await sendScheduledReminderEmail(environment(db), Date.UTC(2026, 7, 27, 12), fetcher);
+
+    expect(result).toMatchObject({ status: "skipped", reason: "no-overdue-reminders" });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});

@@ -13,6 +13,7 @@
 - 图标可自动获取、使用 Emoji 或保留自定义图标链接。
 - 公开备注与私密备注分开显示；私密备注只在管理员页显示。
 - 签到提醒支持：按北京时间自然日零点刷新，或按累计小时计算。
+- 可在管理模式中设置一个管理员邮箱；每天北京时间 20:00 通过 Resend 汇总提醒全部历史逾期且仍未签到的站点。
 
 ## 目录与文件说明
 
@@ -23,6 +24,7 @@
 | `src/worker.ts` | Worker API、D1 读写、公开/私密数据过滤、排序和签到接口。 | 是 |
 | `src/auth.ts` | 管理员会话、Cookie、登录限流及密码比较。 | 是 |
 | `src/reminders.ts` | 北京时间自然日与累计小时两种签到时间计算。 | 是 |
+| `src/email-reminders.ts` | 管理员提醒邮箱、Resend 邮件内容、每日汇总发送和防重复逻辑。 | 是 |
 | `src/shared.ts` | 前后端共用的 TypeScript 类型。 | 是 |
 | `src/cloudflare.d.ts` | Cloudflare Worker 和 D1 绑定的类型声明。 | 是 |
 | `migrations/` | D1 数据库结构和数据转换迁移，按编号顺序执行。 | 是，且不要修改已执行的文件 |
@@ -49,6 +51,7 @@
 - 访问 `/admin`：输入管理员密码；默认可浏览全部站点，点击“管理”才显示编辑按钮。
 - 新增或编辑站点：选择公开性、子分类、图标、公开/私密备注和签到间隔。
 - 签到间隔选“天”时，按北京时间的自然日计算，下一次提醒在零点刷新；选“小时”时，从完成签到开始累计。
+- 进入管理模式后可设置或更换唯一的管理员收件邮箱。每天 20:00 仅在仍有待签到项目时发送邮件；昨天及更早的逾期项目会持续提醒，直到完成签到。
 - 改动导航内容只在 `/admin` 中完成，保存在 D1，不需要重新部署网站。
 
 ## 本地开发
@@ -89,7 +92,7 @@ node .\node_modules\wrangler\bin\wrangler.js d1 migrations list start --remote
 node .\node_modules\wrangler\bin\wrangler.js d1 migrations apply start --remote
 ```
 
-当前版本中，若远程已经执行过 `0005_reminder_modes.sql`，则应在部署支持“小时”签到的代码前执行 `0006_convert_elapsed_reminders_to_hours.sql`。Wrangler 会提示确认，并在执行前创建备份。
+当前版本中，若远程已经执行过 `0005_reminder_modes.sql`，则应在部署支持“小时”签到的代码前执行 `0006_convert_elapsed_reminders_to_hours.sql`。启用邮件提醒前还需要执行 `0007_email_reminders.sql`。Wrangler 会提示确认，并在执行前创建备份。
 
 ## 部署
 
@@ -97,8 +100,10 @@ node .\node_modules\wrangler\bin\wrangler.js d1 migrations apply start --remote
 
 - `ADMIN_PASSWORD`：管理员登录密码。
 - `SESSION_TOKEN_PEPPER`：用于会话和登录限流的独立随机值。
+- `RESEND_API_KEY`：Resend 创建的 API Key。
+- `RESEND_FROM_EMAIL`：已在 Resend 验证域名下的发件地址，例如 `reminders@example.com`。
 
-不要把这两个值写入 `.dev.vars.example`、源代码、README 或 GitHub。
+不要把这些值写入 `.dev.vars.example`、源代码、README 或 GitHub。部署配置包含 `0 12 * * *` 的 Cloudflare Cron Trigger，对应每天北京时间 20:00。
 
 本地手动部署：
 

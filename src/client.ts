@@ -1,9 +1,9 @@
 import "./styles.css";
-import type { Category, Entry, NavigationPayload, Reminder, Subcategory } from "./shared";
+import type { Category, Entry, NavigationPayload, Reminder, ReminderSettings, Subcategory } from "./shared";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 
-type Modal = "category" | "entry" | "subcategory" | "reminders" | null;
+type Modal = "category" | "entry" | "subcategory" | "reminders" | "reminder-settings" | null;
 const searchEngines = {
   internal: { label: "站内", url: "" },
   google: { label: "谷歌", url: "https://www.google.com/search?q=" },
@@ -16,6 +16,7 @@ const state: {
   publicNavigation: NavigationPayload | null;
   navigation: NavigationPayload | null;
   reminders: Reminder[];
+  reminderSettings: ReminderSettings;
   selectedCategory: number | null;
   selectedSubcategory: string | null;
   selectedEngine: SearchEngine;
@@ -29,6 +30,7 @@ const state: {
   publicNavigation: null,
   navigation: null,
   reminders: [],
+  reminderSettings: { adminEmail: null, deliveryConfigured: false, storageReady: true },
   selectedCategory: null,
   selectedSubcategory: null,
   selectedEngine: "internal",
@@ -229,11 +231,12 @@ function focusSearchInput() {
 
 function categoryTools(category: Category | undefined, subcategory: Subcategory | undefined): string {
   if (!state.isManaging) return "";
-  if (!category) return `<div class="manage-toolbar"><p>从分类开始整理你的导航。</p>${actionButton("新建分类", "new-category", undefined, "", "primary-button")}</div>`;
+  if (!category) return `<div class="manage-toolbar"><p>从分类开始整理你的导航。</p><div class="toolbar-actions">${actionButton("提醒邮箱", "open-reminder-settings")}${actionButton("新建分类", "new-category", undefined, "", "primary-button")}</div></div>`;
   return `<div class="manage-toolbar">
     <div><span class="toolbar-label">正在管理</span><strong>${escape(category.name)}</strong><span class="visibility ${category.visibility}">${category.visibility === "public" ? "公开" : "私密"}</span></div>
     <div class="toolbar-actions">
       ${actionButton("添加站点", "new-entry", undefined, "", "primary-button")}
+      ${actionButton("提醒邮箱", "open-reminder-settings")}
       ${actionButton("新建分类", "new-category")}
       ${actionButton("新建子分类", "new-subcategory")}
       ${subcategory ? actionButton("编辑子分类", "edit-subcategory", subcategory.id) : ""}
@@ -386,11 +389,22 @@ function remindersModal(): string {
   return modalShell("待签到", content);
 }
 
+function reminderSettingsModal(): string {
+  const settings = state.reminderSettings;
+  const status = !settings.storageReady
+    ? `<p class="reminder-settings-status is-warning">需要先执行数据库迁移 0007_email_reminders.sql，之后才能保存邮箱。</p>`
+    : settings.deliveryConfigured
+      ? `<p class="reminder-settings-status is-ready">Resend 发件配置已完成，保存邮箱后提醒会自动生效。</p>`
+      : `<p class="reminder-settings-status is-warning">收件邮箱可以先保存；配置 Resend API Key 和发件域名后，邮件才会正式发送。</p>`;
+  return modalShell("签到邮件提醒", `<form id="reminder-settings-form" class="stack-form"><p class="reminder-settings-copy">每天北京时间 20:00 检查待签到项目。只有仍有逾期项目时才发送一封汇总邮件；昨天及更早未完成的项目会继续提醒。邮件包含站点名称和网址，也可能包含私密站点。</p><label>管理员收件邮箱<input name="adminEmail" type="email" required maxlength="254" autocomplete="email" value="${escape(settings.adminEmail)}" autofocus /></label>${status}<div class="form-actions"><button class="primary-button" type="submit" ${settings.storageReady ? "" : "disabled"}>保存邮箱</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
+}
+
 function modal(): string {
   if (state.modal === "category") return categoryForm();
   if (state.modal === "entry") return entryForm(state.navigation?.categories ?? []);
   if (state.modal === "subcategory") return subcategoryForm();
   if (state.modal === "reminders") return remindersModal();
+  if (state.modal === "reminder-settings") return reminderSettingsModal();
   return "";
 }
 
@@ -424,12 +438,14 @@ async function renderAdmin() {
   try {
     const auth = await api<{ authenticated: boolean }>("/api/auth/me", { headers: {} });
     if (!auth.authenticated) return renderLogin();
-    const [navigation, reminderData] = await Promise.all([
+    const [navigation, reminderData, reminderSettings] = await Promise.all([
       api<NavigationPayload>("/api/admin/navigation", { headers: {} }),
       api<{ reminders: Reminder[] }>("/api/admin/reminders", { headers: {} }),
+      api<ReminderSettings>("/api/admin/reminder-settings", { headers: {} }),
     ]);
     state.navigation = navigation;
     state.reminders = reminderData.reminders;
+    state.reminderSettings = reminderSettings;
     renderAdminView();
   } catch (caught) {
     renderFailure(caught);
@@ -797,6 +813,21 @@ function bindIconPicker() {
 }
 
 function bindAdminEvents() {
+  app.querySelector<HTMLFormElement>("#reminder-settings-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
+    if (!beginMutation(form, "保存中…")) return;
+    try {
+      state.reminderSettings = await api<ReminderSettings>("/api/admin/reminder-settings", { method: "PUT", body: JSON.stringify(formValue(form)) });
+      state.modal = null;
+      notice("管理员邮箱已保存。");
+      renderAdminView();
+    } catch (caught) {
+      notice(messageOf(caught), "error");
+    } finally {
+      endMutation(form);
+    }
+  });
   app.querySelector<HTMLFormElement>("#category-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;
@@ -887,6 +918,11 @@ async function handleAdminAction(node: HTMLButtonElement) {
   }
   if (action === "open-reminders") {
     state.modal = "reminders";
+    renderAdminView();
+    return;
+  }
+  if (action === "open-reminder-settings") {
+    state.modal = "reminder-settings";
     renderAdminView();
     return;
   }

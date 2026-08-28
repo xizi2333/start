@@ -1,10 +1,13 @@
 import { clearLoginAttempts, createSession, hasActiveSession, loginRateLimited, recordFailedLogin, revokeSession, validAdminPassword, type AuthConfig } from "./auth";
+import { loadReminderSettings, reminderStorageMissing, saveReminderAdminEmail, sendScheduledReminderEmail, validReminderEmail } from "./email-reminders";
 import { isOverdue, nextReminderAfterCheckIn } from "./reminders";
 import type { Category, Entry, NavigationPayload, Reminder, ReminderMode, Subcategory, Visibility } from "./shared";
 
 export interface Env extends AuthConfig {
   DB: D1Database;
   ASSETS: Fetcher;
+  RESEND_API_KEY?: string;
+  RESEND_FROM_EMAIL?: string;
 }
 
 type DbRow = Record<string, unknown>;
@@ -212,6 +215,18 @@ async function saveOrder(env: Env, table: "categories" | "entries", ids: number[
   return json({ ok: true });
 }
 
+async function updateReminderSettings(env: Env, payload: Record<string, unknown>): Promise<Response> {
+  const adminEmail = validReminderEmail(payload.adminEmail);
+  if (!adminEmail) return error("请输入有效的管理员邮箱。", 400);
+  try {
+    await saveReminderAdminEmail(env, adminEmail);
+    return json(await loadReminderSettings(env));
+  } catch (caught) {
+    if (reminderStorageMissing(caught)) return error("签到邮件设置尚未初始化，请先执行数据库迁移 0007_email_reminders.sql。", 503);
+    throw caught;
+  }
+}
+
 async function adminApi(request: Request, env: Env, path: string): Promise<Response> {
   const user = await requireAdmin(request, env); if (user instanceof Response) return user;
   if (request.method !== "GET") { const originError = assertSameOrigin(request); if (originError) return originError; }
@@ -223,6 +238,8 @@ async function adminApi(request: Request, env: Env, path: string): Promise<Respo
     const reminders: Reminder[] = result.results.map((row) => ({ ...entryFromRow(row), categoryName: String(row.category_name), overdue: isOverdue(numberValue(row.next_reminder_at), now) }));
     return json({ reminders });
   }
+  if (path === "/api/admin/reminder-settings" && request.method === "GET") return json(await loadReminderSettings(env));
+  if (path === "/api/admin/reminder-settings" && request.method === "PUT") return updateReminderSettings(env, (await body(request)) ?? {});
   if (path === "/api/admin/categories/reorder" && request.method === "POST") {
     const ids = orderedIds((await body(request))?.ids);
     return ids ? saveOrder(env, "categories", ids) : error("排序信息无效。", 400);
@@ -301,5 +318,9 @@ export default {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/")) return api(request, env, url.pathname);
     return env.ASSETS.fetch(request);
+  },
+  async scheduled(controller: ScheduledController, env: Env): Promise<void> {
+    const result = await sendScheduledReminderEmail(env, controller.scheduledTime);
+    console.log("scheduled reminder email", JSON.stringify(result));
   },
 } satisfies ExportedHandler<Env>;

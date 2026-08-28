@@ -169,6 +169,10 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 .emoji-picker-pagination button { min-height: 34px; border: 1px solid #d1deef; border-radius: 9px; padding: 0 11px; color: #416faa; background: #f8fbff; font-size: 12px; font-weight: 750; }
 .emoji-picker-pagination button:disabled { cursor: default; opacity: .45; }
 .form-hint { margin: -4px 0 0; color: #7c8aa0; font-size: 12px; line-height: 1.55; }
+.reminder-settings-copy { margin: 0; color: #5f6f87; font-size: 13px; line-height: 1.7; }
+.reminder-settings-status { margin: -2px 0 0; padding: 10px 12px; border: 1px solid #d4e0ef; border-radius: 11px; color: #52657f; background: #f7faff; font-size: 12px; line-height: 1.55; }
+.reminder-settings-status.is-ready { border-color: #bfe5d2; color: #267355; background: #eefaf4; }
+.reminder-settings-status.is-warning { border-color: #eadbb8; color: #84672c; background: #fffaf0; }
 .form-actions { display: flex; flex-wrap: wrap; gap: 9px; padding-top: 4px; }
 .reminder-list { display: grid; gap: 10px; }
 .reminder-item { display: grid; grid-template-columns: 42px 1fr auto; align-items: center; gap: 12px; padding: 12px; border: 1px solid #dce6f2; border-radius: 14px; background: #fbfcff; }
@@ -226,7 +230,7 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
   .reminder-item .primary-button { grid-column: 2; justify-self: start; }
 }
 
-@media (min-width: 761px) {
+@media (min-width: 1020px) {
   .toolbar-actions { flex-wrap: nowrap; }
 }
 

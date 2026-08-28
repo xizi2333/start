@@ -10,6 +10,11 @@
 			"enabled": true
 		}
 	},
+	"triggers": {
+		"crons": [
+			"0 12 * * *"
+		]
+	},
 	"assets": {
 		"directory": "./dist",
 		"binding": "ASSETS",
