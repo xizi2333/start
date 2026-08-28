@@ -1,133 +1,279 @@
 # 个人导航
 
-基于 Cloudflare Workers、D1 和 Vite 的个人导航站点。访客页只展示公开分类与公开站点；管理员从 `/admin` 登录后可管理全部导航、私密备注、子分类、排序和签到提醒。
+一个基于 Cloudflare Workers、D1 和 Vite 的个人导航站。支持公开浏览、管理员管理、站内搜索、分类管理、签到提醒，以及通过 Resend 发送每日邮件提醒。
 
-导航内容保存在 D1，日常新增、编辑站点不需要修改或上传数据文件。
+## 功能概览
 
-## 主要功能
+- 公开导航页：访客只能看到公开分类和公开站点。
+- 管理员页面：管理分类、子分类和站点，可新增、编辑、删除和调整顺序。
+- 可见性控制：分类和站点都可以设置为公开或私密。
+- 站点信息：支持站点名称、网址、备注、图标 URL、Emoji 或根据网址自动获取图标。
+- 搜索引擎切换：`站内`、`谷歌`、`百度`、`必应`。
+- 站内搜索：输入时即时显示结果，也可以按回车搜索。
+- 签到提醒：支持按天或按小时设置签到周期，并显示待签到和逾期项目。
+- 邮件提醒：每天北京时间 `20:00` 检查逾期项目，有逾期项目时通过 Resend 发送一封汇总邮件。
 
-- 明亮的导航卡片页，桌面端自适应卡片、手机端每行两张卡片。
-- 公开/私密分类和站点隔离；公开页不会返回私密导航数据。
-- 管理员登录后默认仍是导航页，进入“管理”后才出现编辑能力。
-- 分类、子分类、站点的创建、编辑、删除和拖动排序。
-- 图标可自动获取、使用 Emoji 或保留自定义图标链接。
-- 公开备注与私密备注分开显示；私密备注只在管理员页显示。
-- 签到提醒支持：按北京时间自然日零点刷新，或按累计小时计算。
-- 可在管理模式中设置一个管理员邮箱；每天北京时间 20:00 通过 Resend 汇总提醒全部历史逾期且仍未签到的站点。
+## 访问方式
 
-## 目录与文件说明
+- 公开页面：`/`
+- 管理员页面：`/admin`
 
-| 路径 | 作用 | 是否上传 GitHub |
+管理员登录后，右上角可以使用以下操作：
+
+- `查看公开页`：打开访客看到的页面。
+- `管理` / `完成管理`：显示或隐藏管理操作。
+- `提醒邮箱`：设置或更换唯一的管理员收件邮箱。
+- `待签到`：查看需要签到和已经逾期的项目。
+- `退出`：退出当前管理员会话。
+
+## 搜索规则
+
+### 站内搜索
+
+站内搜索会对以下内容进行不区分大小写的包含匹配：
+
+- 站点名称
+- 实际网址
+- 公开备注
+- 分类名称
+- 子分类名称
+
+输入时会在搜索框下方即时显示匹配结果，不需要先按回车。按回车后，站内搜索框会继续保持焦点，方便直接修改关键词再次搜索。
+
+站内搜索不会匹配私密备注。访客只能搜索公开分类和公开站点；管理员登录后可以搜索公开和私密的导航内容。
+
+### 外部搜索
+
+选择 `谷歌`、`百度` 或 `必应` 后，按回车或点击搜索会在新标签页打开对应搜索引擎。
+
+## 签到和邮件提醒
+
+### 网页端提醒
+
+每个站点可以设置签到周期和提醒方式。签到后会记录最近一次签到时间，并根据周期计算下一次签到时间。逾期项目会在网页端的待签到区域继续显示，直到完成签到。
+
+### Resend 邮件提醒
+
+邮件提醒由 Cloudflare Worker 的 Cron Trigger 触发：
+
+- 配置中的 Cron 表达式是 `0 12 * * *`。
+- Cloudflare Cron 使用 UTC，该时间对应北京时间每天 `20:00`。
+- 当天没有逾期项目时，不发送邮件。
+- 当天仍有逾期项目时，发送一封汇总邮件。
+- 昨天及更早仍未完成的项目，会继续出现在后续邮件中。
+- 完成签到后，该项目会从后续提醒中消失。
+- 邮件包含站点名称和网址。
+- 收件人是管理页面中保存的唯一管理员邮箱。
+- 管理员邮箱可以在管理页面右上角的 `提醒邮箱` 中更换。
+- 邮件查询包含私密站点，因为邮件只发送到管理员邮箱；请妥善保护该邮箱。
+
+邮件功能需要同时满足以下条件：
+
+1. D1 已应用邮件提醒相关迁移。
+2. Cloudflare Worker 已配置 `RESEND_API_KEY`。
+3. Cloudflare Worker 已配置 `RESEND_FROM_EMAIL`。
+4. Resend 中的发件域名已验证并启用发送。
+5. 管理页面已保存管理员邮箱。
+6. 当前确实存在逾期项目。
+7. Worker 的 Cron Trigger 已部署并正常运行。
+
+## Resend 配置
+
+当前项目使用的发件域名可以是单独的子域名，例如：
+
+```text
+notify.xizi.cc.cd
+```
+
+发件地址示例：
+
+```text
+reminders@notify.xizi.cc.cd
+```
+
+在 Resend 中验证域名时，将 Resend 提供的 DNS 记录添加到 Cloudflare：
+
+- DKIM：按 Resend 页面提供的 TXT 记录添加。
+- SPF：按 Resend 页面提供的 CNAME 记录添加。
+- DMARC：可选，建议从 `p=none` 开始观察投递情况。
+- Resend 的发送相关 DNS 记录在 Cloudflare 中使用 `DNS Only`，不要开启代理。
+- 本项目只需要发送邮件，不需要开启 Resend Receiving。
+
+在 Cloudflare Worker 中配置以下变量：
+
+| 变量 | 类型 | 用途 |
 | --- | --- | --- |
-| `src/client.ts` | 浏览器端页面、卡片、弹窗、管理交互、搜索与 Emoji 选择器。 | 是 |
-| `src/styles.css` | 所有桌面和手机端视觉样式。 | 是 |
-| `src/worker.ts` | Worker API、D1 读写、公开/私密数据过滤、排序和签到接口。 | 是 |
-| `src/auth.ts` | 管理员会话、Cookie、登录限流及密码比较。 | 是 |
-| `src/reminders.ts` | 北京时间自然日与累计小时两种签到时间计算。 | 是 |
-| `src/email-reminders.ts` | 管理员提醒邮箱、Resend 邮件内容、每日汇总发送和防重复逻辑。 | 是 |
-| `src/shared.ts` | 前后端共用的 TypeScript 类型。 | 是 |
-| `src/cloudflare.d.ts` | Cloudflare Worker 和 D1 绑定的类型声明。 | 是 |
-| `migrations/` | D1 数据库结构和数据转换迁移，按编号顺序执行。 | 是，且不要修改已执行的文件 |
-| `tests/` | 认证、安全与签到逻辑的自动测试。 | 是 |
-| `scripts/` | 旧导航备份的提取和导入 SQL 生成脚本。 | 是 |
-| `.github/workflows/deploy.yml` | 推送到 `main` 后的测试、构建和 Worker 部署流程。 | 是 |
-| `index.html` | Vite 的 HTML 入口。 | 是 |
-| `package.json` / `package-lock.json` | 项目命令和依赖版本锁定。 | 是 |
-| `tsconfig.json` | TypeScript 编译检查配置。 | 是 |
-| `vite.config.ts` | Vite 构建配置。 | 是 |
-| `wrangler.jsonc` | Worker 名称、D1 绑定、静态资源和域名路由配置。 | 是 |
-| `.dev.vars.example` | 本地开发所需变量的模板，不包含真实值。 | 是 |
-| `.gitignore` | 指定不上传的构建产物、缓存、私密资料和本地变量。 | 是 |
-| `README.md` | 本文档。 | 是 |
-| `legacy/`、`seed/` | 旧导航的恢复资料和导入文件，可能包含私密导航。 | 不上传 |
-| `start.txt` | 本地个人说明文件；应保持不上传，建议移出项目目录。 | 不上传 |
-| `node_modules/` | 本地安装的依赖。 | 不上传 |
-| `dist/` | 每次构建自动生成的网站静态文件。 | 不上传 |
-| `.wrangler/`、`.npm-cache/`、`coverage/` | 本地 Worker 数据、安装缓存和测试报告。 | 不上传 |
+| `ADMIN_PASSWORD` | Secret | 管理员登录密码 |
+| `SESSION_TOKEN_PEPPER` | Secret | 会话令牌加密辅助值 |
+| `RESEND_API_KEY` | Secret | Resend API 密钥 |
+| `RESEND_FROM_EMAIL` | Secret 或变量 | 已验证域名下的发件地址 |
 
-## 日常使用
+示例：
 
-- 访问 `/`：仅查看公开导航。
-- 访问 `/admin`：输入管理员密码；默认可浏览全部站点，点击“管理”才显示编辑按钮。
-- 新增或编辑站点：选择公开性、子分类、图标、公开/私密备注和签到间隔。
-- 签到间隔选“天”时，按北京时间的自然日计算，下一次提醒在零点刷新；选“小时”时，从完成签到开始累计。
-- 进入管理模式后可设置或更换唯一的管理员收件邮箱。每天 20:00 仅在仍有待签到项目时发送邮件；昨天及更早的逾期项目会持续提醒，直到完成签到。
-- 改动导航内容只在 `/admin` 中完成，保存在 D1，不需要重新部署网站。
+```text
+RESEND_FROM_EMAIL=reminders@notify.xizi.cc.cd
+```
+
+不要把真实的 `RESEND_API_KEY`、管理员密码、会话 pepper 或本地 `.dev.vars` 上传到 GitHub。
+
+参考文档：[Resend Domains](https://resend.com/docs/dashboard/domains/introduction)、[Resend Send Email API](https://resend.com/docs/api-reference/emails/send-email)。
+
+## 数据库
+
+项目使用 Cloudflare D1，数据库名称为 `start`。迁移文件位于 `migrations/`，当前包括：
+
+- `0001_initial.sql`：初始导航数据表。
+- `0002_admin_secret_sessions.sql`：管理员会话相关表。
+- `0003_subcategories.sql`：子分类。
+- `0004_private_notes.sql`：私密备注。
+- `0005_reminder_modes.sql`：提醒模式。
+- `0006_convert_elapsed_reminders_to_hours.sql`：转换旧的逾时提醒数据。
+- `0007_email_reminders.sql`：管理员邮箱和邮件发送记录。
+
+已经应用到远程数据库的迁移不要修改或删除。后续数据库结构变化应新增更大的编号，例如 `0008_*.sql`。
+
+邮件提醒迁移会创建：
+
+- `reminder_settings`：保存唯一的管理员收件邮箱。
+- `reminder_email_deliveries`：记录每天是否已经发送过汇总邮件，避免同一天重复发送。
 
 ## 本地开发
 
-需要 Node.js 20 或更高版本。
+要求 Node.js `>=20`。
+
+在 Windows PowerShell 中执行：
 
 ```powershell
-npm ci
-Copy-Item .dev.vars.example .dev.vars
+npm.cmd ci
 node .\node_modules\wrangler\bin\wrangler.js d1 migrations apply start --local
 npm.cmd run dev:worker
 ```
 
-`.dev.vars` 只能填写本地测试值，绝不能上传。打开终端输出的本地地址后，可预览首页和 `/admin`。
-
 常用命令：
 
 ```powershell
-npm.cmd test
+npm.cmd run dev       # 仅启动 Vite 前端开发服务
+npm.cmd run dev:worker # 构建后启动 Wrangler Worker 本地服务
+npm.cmd run build     # TypeScript 检查并构建前端
+npm.cmd test          # 运行测试
+```
+
+本地需要测试管理员登录或 Resend 时，可以自行创建 `.dev.vars`，内容只保存在本机，不要提交。例如：
+
+```text
+ADMIN_PASSWORD=替换为本地测试密码
+SESSION_TOKEN_PEPPER=替换为本地测试用随机字符串
+RESEND_API_KEY=替换为测试用 API key
+RESEND_FROM_EMAIL=reminders@notify.xizi.cc.cd
+```
+
+本仓库当前没有提交 `.dev.vars.example`，因此不要把真实配置误认为模板文件。
+
+## 部署到 Cloudflare
+
+### 首次准备
+
+在项目目录执行：
+
+```powershell
+npm.cmd ci
+node .\node_modules\wrangler\bin\wrangler.js login
 npm.cmd run build
 ```
 
-不要手动修改 `dist/`，它会在每次构建时重新生成。
-
-## D1 迁移
-
-迁移文件按编号执行。已经应用到远程 D1 的迁移不能修改、合并或重新编号；需要变更时新建下一个迁移文件。
-
-查看远程尚未执行的迁移：
+确认远程 D1 迁移状态：
 
 ```powershell
 node .\node_modules\wrangler\bin\wrangler.js d1 migrations list start --remote
-```
-
-执行所有尚未应用的迁移：
-
-```powershell
 node .\node_modules\wrangler\bin\wrangler.js d1 migrations apply start --remote
 ```
 
-当前版本中，若远程已经执行过 `0005_reminder_modes.sql`，则应在部署支持“小时”签到的代码前执行 `0006_convert_elapsed_reminders_to_hours.sql`。启用邮件提醒前还需要执行 `0007_email_reminders.sql`。Wrangler 会提示确认，并在执行前创建备份。
+如果输出 `No migrations to apply!`，表示当前迁移已经应用。也可以在 Cloudflare Dashboard 的 D1 数据库 `start` 中打开 Console 检查表结构。
 
-## 部署
+### 配置 Worker Secrets
 
-首次部署前，在 Cloudflare Worker 的 **Settings → Variables and Secrets** 设置以下 Worker Secret：
+使用 Cloudflare Dashboard 或 Wrangler 配置以下 Secret。真实值不要写进 README、源码或 Git：
 
-- `ADMIN_PASSWORD`：管理员登录密码。
-- `SESSION_TOKEN_PEPPER`：用于会话和登录限流的独立随机值。
-- `RESEND_API_KEY`：Resend 创建的 API Key。
-- `RESEND_FROM_EMAIL`：已在 Resend 验证域名下的发件地址，例如 `reminders@example.com`。
+```powershell
+node .\node_modules\wrangler\bin\wrangler.js secret put ADMIN_PASSWORD
+node .\node_modules\wrangler\bin\wrangler.js secret put SESSION_TOKEN_PEPPER
+node .\node_modules\wrangler\bin\wrangler.js secret put RESEND_API_KEY
+node .\node_modules\wrangler\bin\wrangler.js secret put RESEND_FROM_EMAIL
+```
 
-不要把这些值写入 `.dev.vars.example`、源代码、README 或 GitHub。部署配置包含 `0 12 * * *` 的 Cloudflare Cron Trigger，对应每天北京时间 20:00。
+如果 `RESEND_FROM_EMAIL` 已作为普通变量配置，则不需要重复配置为 Secret，但必须保证 Worker 运行时可以读取到它。
 
-本地手动部署：
+### 部署代码
+
+手动部署：
 
 ```powershell
 npm.cmd run build
 node .\node_modules\wrangler\bin\wrangler.js deploy
 ```
 
-项目也包含 GitHub Actions：推送到 `main` 后会执行测试、构建和部署。GitHub 仓库需要配置 `CLOUDFLARE_API_TOKEN` 与 `CLOUDFLARE_ACCOUNT_ID` 两个 Actions Secret。数据库迁移不会由该工作流自动执行，仍需先手动运行上面的 D1 迁移命令。
+本项目的 `wrangler.jsonc` 已配置：
 
-## 上传与清理
+- Worker 名称：`start`
+- Worker 入口：`src/worker.ts`
+- 静态资源目录：`dist`
+- D1 绑定：`DB`
+- 自定义域名：`abc.xizi.cc.cd`
+- Cron：`0 12 * * *`
 
-上传 GitHub 时，保留“是否上传 GitHub”为“是”的文件即可。`.gitignore` 会自动排除构建产物和恢复资料，但上传前仍建议检查 GitHub 的待上传文件列表。
+如果 Cloudflare Workers Builds 已连接 GitHub，应将生产分支设置为 `main`。推送到 `main` 后由 Cloudflare 构建和部署；数据库迁移仍建议单独执行并检查结果。
 
-可以安全删除并按需重新生成：
+## 部署后的检查
 
-```text
-node_modules/
-dist/
-.wrangler/
-.npm-cache/
-coverage/
+1. 打开 `/`，确认访客只能看到公开内容。
+2. 打开 `/admin`，确认可以登录并看到管理操作。
+3. 在右上角打开 `提醒邮箱`，确认邮箱可以保存和更换。
+4. 检查 Cloudflare D1 中存在 `reminder_settings` 和 `reminder_email_deliveries`。
+5. 检查 Cloudflare Worker 的 Triggers 中存在 `0 12 * * *`。
+6. 准备一个测试用逾期站点，等待 Cron 或使用受控的测试方式验证邮件。
+7. 在 Resend 的发送日志中确认邮件状态。
+
+没有逾期项目时不会发送测试邮件；保存邮箱本身也不会立即发送邮件。
+
+## 回退和恢复
+
+### 代码回退
+
+本项目不要求新建分支。上传到 GitHub 前，先确认改动内容；上传后可以通过 GitHub 的提交历史或 Cloudflare Workers 的部署版本回到上一版代码。
+
+回退代码不会自动回退 D1 结构。已经应用的迁移不要直接删除或改写；如需恢复数据库数据，应先使用 Cloudflare Dashboard 提供的数据恢复能力或备份，再进行单独处理。
+
+### 上传前建议
+
+```powershell
+git status
+git diff -- README.md
+npm.cmd run build
+npm.cmd test
 ```
 
-`.dev.vars` 可以在不再本地开发时删除，但下次开发需要重新复制模板。`legacy/` 与 `seed/` 只应在确认远程 D1 已完整导入、已经导出 D1 备份且不再需要恢复旧导航后再删除。不要删除 `src/`、`migrations/`、`tests/`、`scripts/`、`.github/`、各配置文件、锁定文件或 README。
+确认无误后再提交和推送。当前 README 更新只修改本地文件，不会自动执行 `git commit` 或 `git push`。
 
-项目目录内任何含有明文凭据的个人说明文件都不应上传；请移出项目目录或删除，并在曾经上传过的情况下立即更换对应凭据。
+## 目录说明
+
+| 路径 | 作用 |
+| --- | --- |
+| `src/client.ts` | 前端页面、搜索、管理员界面和交互逻辑 |
+| `src/styles.css` | 页面样式和响应式布局 |
+| `src/worker.ts` | Worker 路由、API 和 Cron 入口 |
+| `src/auth.ts` | 管理员认证和会话逻辑 |
+| `src/reminders.ts` | 网页签到提醒逻辑 |
+| `src/email-reminders.ts` | Resend 邮件提醒逻辑 |
+| `src/shared.ts` | 前后端共享类型和常量 |
+| `migrations/` | D1 数据库迁移 |
+| `tests/` | 自动化测试 |
+| `wrangler.jsonc` | Cloudflare Worker、D1、静态资源和 Cron 配置 |
+| `package.json` | npm scripts 和依赖 |
+
+## 已知限制
+
+- 邮件提醒依赖 Cloudflare Cron、D1 和 Resend 三部分同时正常工作。
+- 邮件使用北京时间日期去重，每个北京时间日期最多发送一封汇总邮件。
+- 邮件提醒只在检查时发送，不会因为刚保存管理员邮箱就立即发送。
+- 站内搜索只匹配站点名称、网址、公开备注、分类和子分类，不匹配私密备注。
+- 当前项目没有单独提交自动化 GitHub Actions 工作流；如果未使用 Cloudflare Workers Builds，需要手动运行 Wrangler 部署命令。
