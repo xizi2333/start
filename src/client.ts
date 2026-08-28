@@ -394,9 +394,9 @@ function reminderSettingsModal(): string {
   const status = !settings.storageReady
     ? `<p class="reminder-settings-status is-warning">需要先执行数据库迁移 0007_email_reminders.sql，之后才能保存邮箱。</p>`
     : settings.deliveryConfigured
-      ? `<p class="reminder-settings-status is-ready">Resend 发件配置已完成，保存邮箱后提醒会自动生效。</p>`
+      ? `<p class="reminder-settings-status is-ready">Resend 发件配置已完成。</p>`
       : `<p class="reminder-settings-status is-warning">收件邮箱可以先保存；配置 Resend API Key 和发件域名后，邮件才会正式发送。</p>`;
-  return modalShell("签到邮件提醒", `<form id="reminder-settings-form" class="stack-form"><p class="reminder-settings-copy">每天北京时间 20:00 检查待签到项目。只有仍有逾期项目时才发送一封汇总邮件；昨天及更早未完成的项目会继续提醒。邮件包含站点名称和网址，也可能包含私密站点。</p><label>管理员收件邮箱<input name="adminEmail" type="email" required maxlength="254" autocomplete="email" value="${escape(settings.adminEmail)}" autofocus /></label>${status}<div class="form-actions"><button class="primary-button" type="submit" ${settings.storageReady ? "" : "disabled"}>保存邮箱</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
+  return modalShell("签到邮件提醒", `<form id="reminder-settings-form" class="stack-form"><p class="reminder-settings-copy">每天北京时间 20:00 检查待签到项目。</p><label>管理员收件邮箱<input name="adminEmail" type="email" required maxlength="254" autocomplete="email" value="${escape(settings.adminEmail)}" autofocus /></label>${status}<div class="form-actions"><button class="primary-button" type="submit" ${settings.storageReady ? "" : "disabled"}>保存邮箱</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
 }
 
 function modal(): string {

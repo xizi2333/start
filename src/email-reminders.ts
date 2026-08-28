@@ -76,8 +76,8 @@ export function buildReminderEmail(reminders: DueEmailReminder[], deliveryDate: 
   const textItems = reminders.map((reminder, index) => `${index + 1}. ${reminder.title}\n${reminder.url}`).join("\n\n");
   return {
     subject,
-    html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#26364f;line-height:1.6"><h1 style="margin:0 0 8px;font-size:22px">签到提醒</h1><p style="margin:0 0 20px;color:#66758d">${escapeHtml(deliveryDate)} 晚上 8 点仍有 ${reminders.length} 个站点待签到：</p><ol style="margin:0;padding-left:24px">${htmlItems}</ol><p style="margin:22px 0 0;color:#8793a5;font-size:12px">完成签到后，该站点会从后续提醒中移除，直到下一次到期。</p></div>`,
-    text: `签到提醒\n\n${deliveryDate} 晚上 8 点仍有 ${reminders.length} 个站点待签到：\n\n${textItems}\n\n完成签到后，该站点会从后续提醒中移除，直到下一次到期。`,
+    html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#26364f;line-height:1.6"><h1 style="margin:0 0 8px;font-size:22px">签到提醒</h1><p style="margin:0 0 20px;color:#66758d">${escapeHtml(deliveryDate)} 20:00 仍有 ${reminders.length} 个站点待签到：</p><ol style="margin:0;padding-left:24px">${htmlItems}</ol></div>`,
+    text: `签到提醒\n\n${deliveryDate} 20:00 仍有 ${reminders.length} 个站点待签到：\n\n${textItems}`,
   };
 }
 
@@ -132,4 +132,3 @@ export async function sendScheduledReminderEmail(env: ReminderEmailEnv, schedule
     .bind(deliveryDate, Date.now(), settings.adminEmail, reminders.length, messageId).run();
   return { status: "sent", deliveryDate, reminderCount: reminders.length, messageId };
 }
-
