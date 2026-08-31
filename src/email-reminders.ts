@@ -1,4 +1,5 @@
 import type { ReminderSettings } from "./shared";
+import { buildSubscriptionReminderUpdates, loadDueSubscriptionReminders, type DueSubscriptionReminder } from "./subscription-reminders";
 
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1_000;
 const RESEND_EMAIL_ENDPOINT = "https://api.resend.com/emails";
@@ -20,7 +21,7 @@ type DbRow = Record<string, unknown>;
 type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 export type ReminderEmailResult =
-  | { status: "sent"; deliveryDate: string; reminderCount: number; messageId: string | null }
+  | { status: "sent"; deliveryDate: string; reminderCount: number; subscriptionReminderCount: number; messageId: string | null }
   | { status: "skipped"; reason: "storage-not-ready" | "recipient-not-configured" | "resend-not-configured" | "already-sent" | "no-overdue-reminders"; deliveryDate: string };
 
 function configured(value: string | undefined): boolean {
@@ -70,14 +71,54 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[character]!);
 }
 
-export function buildReminderEmail(reminders: DueEmailReminder[], deliveryDate: string) {
-  const subject = `个人导航：${reminders.length} 个站点仍待签到`;
+function safeHttpUrl(value: string | null): string | null {
+  if (!value) return null;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+function subscriptionHtmlItem(reminder: DueSubscriptionReminder): string {
+  const url = safeHttpUrl(reminder.url);
+  const note = reminder.note ? `<div style="margin-top:4px;color:#66758d;font-size:13px">备注：${escapeHtml(reminder.note)}</div>` : "";
+  const link = url ? `<div style="margin-top:4px"><a href="${escapeHtml(url)}" style="color:#2f6fd6;font-size:13px;text-decoration:none">打开订阅页面 ↗</a></div>` : "";
+  return `<li style="margin:0 0 16px"><strong style="color:#26364f;font-size:16px">${escapeHtml(reminder.name)}</strong><div style="margin-top:4px;color:#66758d;font-size:13px">到期日期：${escapeHtml(reminder.expiresOn)}（提前 ${reminder.remindBeforeDays} 天提醒）</div>${note}${link}</li>`;
+}
+
+function subscriptionTextItem(reminder: DueSubscriptionReminder, index: number): string {
+  const details = [`${index + 1}. ${reminder.name}`, `到期日期：${reminder.expiresOn}（提前 ${reminder.remindBeforeDays} 天提醒）`];
+  if (reminder.note) details.push(`备注：${reminder.note}`);
+  if (reminder.url) details.push(reminder.url);
+  return details.join("\n");
+}
+
+export function buildReminderEmail(reminders: DueEmailReminder[], deliveryDate: string, subscriptionReminders: DueSubscriptionReminder[] = []) {
+  const hasSubscriptions = subscriptionReminders.length > 0;
+  const subject = !hasSubscriptions
+    ? `个人导航：${reminders.length} 个站点仍待签到`
+    : reminders.length
+      ? `个人导航：${reminders.length} 个站点待签到，${subscriptionReminders.length} 个订阅到期提醒`
+      : `个人导航：${subscriptionReminders.length} 个订阅到期提醒`;
   const htmlItems = reminders.map((reminder) => `<li style="margin:0 0 16px"><a href="${escapeHtml(reminder.url)}" style="color:#2f6fd6;font-size:16px;font-weight:700;text-decoration:none">${escapeHtml(reminder.title)}</a><div style="margin-top:4px;color:#66758d;font-size:13px;word-break:break-all">${escapeHtml(reminder.url)}</div></li>`).join("");
   const textItems = reminders.map((reminder, index) => `${index + 1}. ${reminder.title}\n${reminder.url}`).join("\n\n");
+  if (!hasSubscriptions) {
+    return {
+      subject,
+      html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#26364f;line-height:1.6"><h1 style="margin:0 0 8px;font-size:22px">签到提醒</h1><p style="margin:0 0 20px;color:#66758d">${escapeHtml(deliveryDate)} 20:00 仍有 ${reminders.length} 个站点待签到：</p><ol style="margin:0;padding-left:24px">${htmlItems}</ol></div>`,
+      text: `签到提醒\n\n${deliveryDate} 20:00 仍有 ${reminders.length} 个站点待签到：\n\n${textItems}`,
+    };
+  }
+  const total = reminders.length + subscriptionReminders.length;
+  const htmlEntries = reminders.length ? `<h2 style="margin:0 0 8px;font-size:17px">签到项目</h2><ol style="margin:0 0 20px;padding-left:24px">${htmlItems}</ol>` : "";
+  const htmlSubscriptions = `<h2 style="margin:0 0 8px;font-size:17px">订阅到期</h2><ol style="margin:0;padding-left:24px">${subscriptionReminders.map(subscriptionHtmlItem).join("")}</ol>`;
+  const textSubscriptions = subscriptionReminders.map(subscriptionTextItem).join("\n\n");
   return {
     subject,
-    html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#26364f;line-height:1.6"><h1 style="margin:0 0 8px;font-size:22px">签到提醒</h1><p style="margin:0 0 20px;color:#66758d">${escapeHtml(deliveryDate)} 20:00 仍有 ${reminders.length} 个站点待签到：</p><ol style="margin:0;padding-left:24px">${htmlItems}</ol></div>`,
-    text: `签到提醒\n\n${deliveryDate} 20:00 仍有 ${reminders.length} 个站点待签到：\n\n${textItems}`,
+    html: `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#26364f;line-height:1.6"><h1 style="margin:0 0 8px;font-size:22px">个人提醒</h1><p style="margin:0 0 20px;color:#66758d">${escapeHtml(deliveryDate)} 20:00 有 ${total} 项提醒：</p>${htmlEntries}${htmlSubscriptions}</div>`,
+    text: `个人提醒\n\n${deliveryDate} 20:00 有 ${total} 项提醒：\n\n${reminders.length ? `签到项目\n${textItems}\n\n` : ""}订阅到期\n${textSubscriptions}`,
   };
 }
 
@@ -104,9 +145,10 @@ export async function sendScheduledReminderEmail(env: ReminderEmailEnv, schedule
     url: String(row.url),
     nextReminderAt: Number(row.next_reminder_at),
   }));
-  if (!reminders.length) return { status: "skipped", reason: "no-overdue-reminders", deliveryDate };
+  const subscriptionReminders = await loadDueSubscriptionReminders(env, deliveryDate);
+  if (!reminders.length && !subscriptionReminders.length) return { status: "skipped", reason: "no-overdue-reminders", deliveryDate };
 
-  const content = buildReminderEmail(reminders, deliveryDate);
+  const content = buildReminderEmail(reminders, deliveryDate, subscriptionReminders);
   const response = await fetcher(RESEND_EMAIL_ENDPOINT, {
     method: "POST",
     headers: {
@@ -128,7 +170,11 @@ export async function sendScheduledReminderEmail(env: ReminderEmailEnv, schedule
   }
   const responseData = await response.json().catch(() => ({})) as Record<string, unknown>;
   const messageId = typeof responseData.id === "string" ? responseData.id : null;
-  await env.DB.prepare("INSERT OR IGNORE INTO reminder_email_deliveries (delivery_date, sent_at, recipient, reminder_count, provider_message_id) VALUES (?, ?, ?, ?, ?)")
-    .bind(deliveryDate, Date.now(), settings.adminEmail, reminders.length, messageId).run();
-  return { status: "sent", deliveryDate, reminderCount: reminders.length, messageId };
+  const sentAt = Date.now();
+  await env.DB.batch([
+    env.DB.prepare("INSERT OR IGNORE INTO reminder_email_deliveries (delivery_date, sent_at, recipient, reminder_count, provider_message_id) VALUES (?, ?, ?, ?, ?)")
+      .bind(deliveryDate, sentAt, settings.adminEmail, reminders.length + subscriptionReminders.length, messageId),
+    ...buildSubscriptionReminderUpdates(env, subscriptionReminders, sentAt),
+  ]);
+  return { status: "sent", deliveryDate, reminderCount: reminders.length + subscriptionReminders.length, subscriptionReminderCount: subscriptionReminders.length, messageId };
 }

@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { beijingDateKey, sendScheduledReminderEmail, type DueEmailReminder, type ReminderEmailEnv } from "../src/email-reminders";
+import type { DueSubscriptionReminder } from "../src/subscription-reminders";
 
-function database(dueReminders: DueEmailReminder[]) {
+function database(dueReminders: DueEmailReminder[], dueSubscriptions: DueSubscriptionReminder[] = []) {
   const sentDates = new Set<string>();
+  const notifiedSubscriptionExpiry = new Map<number, string>();
   const queries: string[] = [];
   const db = {
     prepare(query: string) {
@@ -25,14 +27,32 @@ function database(dueReminders: DueEmailReminder[]) {
               meta: {},
             };
           }
+          if (query.includes("FROM subscriptions")) {
+            return {
+              results: dueSubscriptions.map((reminder) => ({
+                id: reminder.id,
+                name: reminder.name,
+                expires_on: reminder.expiresOn,
+                remind_before_days: reminder.remindBeforeDays,
+                url: reminder.url,
+                note: reminder.note,
+                last_notified_expiry_on: notifiedSubscriptionExpiry.get(reminder.id) ?? null,
+              })),
+              meta: {},
+            };
+          }
           return { results: [], meta: {} };
         },
         async run() {
           if (query.includes("INSERT OR IGNORE INTO reminder_email_deliveries")) sentDates.add(String(values[0]));
+          if (query.includes("UPDATE subscriptions")) notifiedSubscriptionExpiry.set(Number(values[2]), String(values[0]));
           return { results: [], meta: {} };
         },
       };
       return statement;
+    },
+    async batch(statements: any[]) {
+      return Promise.all(statements.map((statement) => statement.run()));
     },
   } as unknown as D1Database;
   return { db, queries };
@@ -84,5 +104,29 @@ describe("签到邮件提醒", () => {
 
     expect(result).toMatchObject({ status: "skipped", reason: "no-overdue-reminders" });
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("将订阅到期提醒合并发送，并在同一到期日之后不重复发送", async () => {
+    const dueSubscriptions: DueSubscriptionReminder[] = [
+      { id: 7, name: "云服务会员", expiresOn: "2026-09-03", remindBeforeDays: 7, url: "https://example.com/account", note: "记得续费" },
+    ];
+    const { db } = database([], dueSubscriptions);
+    const requests: RequestInit[] = [];
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push(init ?? {});
+      return new Response(JSON.stringify({ id: "email_subscription_123" }), { status: 200, headers: { "content-type": "application/json" } });
+    });
+    const firstTime = Date.UTC(2026, 7, 27, 12);
+
+    const first = await sendScheduledReminderEmail(environment(db), firstTime, fetcher);
+    const nextDay = await sendScheduledReminderEmail(environment(db), firstTime + 86_400_000, fetcher);
+
+    expect(first).toMatchObject({ status: "sent", reminderCount: 1, subscriptionReminderCount: 1 });
+    expect(nextDay).toMatchObject({ status: "skipped", reason: "no-overdue-reminders" });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const payload = JSON.parse(String(requests[0].body));
+    expect(payload.subject).toContain("订阅到期提醒");
+    expect(payload.html).toContain("云服务会员");
+    expect(payload.html).toContain("2026-09-03");
   });
 });

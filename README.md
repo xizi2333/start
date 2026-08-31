@@ -1,6 +1,6 @@
 # 个人导航
 
-一个基于 Cloudflare Workers、D1 和 Vite 的个人导航站。支持公开浏览、管理员管理、站内搜索、分类管理、签到提醒，以及通过 Resend 发送每日邮件提醒。
+一个基于 Cloudflare Workers、D1 和 Vite 的个人导航站。支持公开浏览、管理员管理、站内搜索、分类管理、签到提醒、订阅到期提醒，以及通过 Resend 发送每日邮件提醒。
 
 ## 功能概览
 
@@ -12,6 +12,7 @@
 - 站内搜索：输入时即时显示结果，也可以按回车搜索。
 - 签到提醒：支持按天或按小时设置签到周期，并显示待签到和逾期项目。
 - 邮件提醒：每天北京时间 `20:00` 检查逾期项目，有逾期项目时通过 Resend 发送一封汇总邮件。
+- 订阅到期提醒：以订阅到期日期为基础，提前指定天数发送一次提醒，并合并到同一封 Resend 邮件。
 
 ## 访问方式
 
@@ -58,11 +59,11 @@
 
 - 配置中的 Cron 表达式是 `0 12 * * *`。
 - Cloudflare Cron 使用 UTC，该时间对应北京时间每天 `20:00`。
-- 当天没有逾期项目时，不发送邮件。
-- 当天仍有逾期项目时，发送一封汇总邮件。
+- 当天没有签到逾期项目或订阅到期提醒时，不发送邮件。
+- 当天有签到逾期项目或订阅到期提醒时，发送一封汇总邮件。
 - 昨天及更早仍未完成的项目，会继续出现在后续邮件中。
 - 完成签到后，该项目会从后续提醒中消失。
-- 邮件包含站点名称和网址。
+- 邮件包含签到站点名称/网址，以及订阅名称和到期日期。
 - 收件人是管理页面中保存的唯一管理员邮箱。
 - 管理员邮箱可以在管理页面右上角的 `提醒邮箱` 中更换。
 - 邮件查询包含私密站点，因为邮件只发送到管理员邮箱；请妥善保护该邮箱。
@@ -74,8 +75,40 @@
 3. Cloudflare Worker 已配置 `RESEND_FROM_EMAIL`。
 4. Resend 中的发件域名已验证并启用发送。
 5. 管理页面已保存管理员邮箱。
-6. 当前确实存在逾期项目。
+6. 当前确实存在签到逾期项目或订阅到期提醒。
 7. Worker 的 Cron Trigger 已部署并正常运行。
+
+### 订阅到期提醒（MVP）
+
+订阅提醒和导航站点的签到提醒共用同一个每日 Cron、管理员邮箱和 Resend 配置。当前 MVP 不增加网页管理界面或管理员 API，订阅数据直接通过 Cloudflare D1 Console 或 Wrangler SQL 维护，适合订阅数量较少的个人使用。
+
+- `expires_on` 使用北京时间日期格式 `YYYY-MM-DD`。
+- `remind_before_days` 为 `7` 表示提前 7 天，`0` 表示到期当天。
+- 每个订阅针对同一个到期日期只发送一次；如果错过提醒日，会在之后的下一次检查中补发一次。
+- 修改到期日期后，会自动形成新一轮提醒。
+- `url` 和 `note` 均为可选字段。
+
+示例 SQL（请在目标 D1 数据库中执行，不要把真实敏感信息写入代码）：
+
+```sql
+INSERT INTO subscriptions
+  (name, expires_on, remind_before_days, url, note, is_active, created_at, updated_at)
+VALUES
+  ('示例会员', '2026-12-31', 7, 'https://example.com/account', '到期后手动续费', 1,
+   CAST(strftime('%s', 'now') AS INTEGER) * 1000,
+   CAST(strftime('%s', 'now') AS INTEGER) * 1000);
+```
+
+修改日期或停用订阅：
+
+```sql
+UPDATE subscriptions
+SET expires_on = '2027-12-31', last_notified_expiry_on = NULL,
+    updated_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000
+WHERE id = 1;
+
+UPDATE subscriptions SET is_active = 0 WHERE id = 1;
+```
 
 ## Resend 配置
 
@@ -129,6 +162,7 @@ RESEND_FROM_EMAIL=reminders@notify.xizi.cc.cd
 - `0005_reminder_modes.sql`：提醒模式。
 - `0006_convert_elapsed_reminders_to_hours.sql`：转换旧的逾时提醒数据。
 - `0007_email_reminders.sql`：管理员邮箱和邮件发送记录。
+- `0008_subscriptions.sql`：订阅到期提醒。
 
 已经应用到远程数据库的迁移不要修改或删除。后续数据库结构变化应新增更大的编号，例如 `0008_*.sql`。
 
@@ -136,6 +170,7 @@ RESEND_FROM_EMAIL=reminders@notify.xizi.cc.cd
 
 - `reminder_settings`：保存唯一的管理员收件邮箱。
 - `reminder_email_deliveries`：记录每天是否已经发送过汇总邮件，避免同一天重复发送。
+- `subscriptions`：保存订阅到期日期和提醒状态。
 
 ## 本地开发
 
@@ -263,6 +298,7 @@ npm.cmd test
 | `src/worker.ts` | Worker 路由、API 和 Cron 入口 |
 | `src/auth.ts` | 管理员认证和会话逻辑 |
 | `src/reminders.ts` | 网页签到提醒逻辑 |
+| `src/subscription-reminders.ts` | 订阅到期日期计算和 D1 查询 |
 | `src/email-reminders.ts` | Resend 邮件提醒逻辑 |
 | `src/shared.ts` | 前后端共享类型和常量 |
 | `migrations/` | D1 数据库迁移 |
@@ -275,5 +311,7 @@ npm.cmd test
 - 邮件提醒依赖 Cloudflare Cron、D1 和 Resend 三部分同时正常工作。
 - 邮件使用北京时间日期去重，每个北京时间日期最多发送一封汇总邮件。
 - 邮件提醒只在检查时发送，不会因为刚保存管理员邮箱就立即发送。
+- 订阅提醒 MVP 暂时需要通过 D1 Console 或 Wrangler SQL 手动维护数据。
+- 订阅提醒每个到期日期只发送一次，不包含过期后重复提醒、自动续订或支付记录。
 - 站内搜索只匹配站点名称、网址、公开备注、分类和子分类，不匹配私密备注。
 - 当前项目没有单独提交自动化 GitHub Actions 工作流；如果未使用 Cloudflare Workers Builds，需要手动运行 Wrangler 部署命令。
