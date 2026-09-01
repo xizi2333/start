@@ -1,7 +1,8 @@
 import { clearLoginAttempts, createSession, hasActiveSession, loginRateLimited, recordFailedLogin, revokeSession, validAdminPassword, type AuthConfig } from "./auth";
 import { loadReminderSettings, reminderStorageMissing, saveReminderAdminEmail, sendScheduledReminderEmail, validReminderEmail } from "./email-reminders";
 import { isOverdue, nextReminderAfterCheckIn } from "./reminders";
-import type { Category, Entry, NavigationPayload, Reminder, ReminderMode, Subcategory, Visibility } from "./shared";
+import { loadSubscriptions, subscriptionReminderDate, subscriptionStorageMissing } from "./subscription-reminders";
+import type { Category, Entry, NavigationPayload, Reminder, ReminderMode, Subcategory, SubscriptionListPayload, Visibility } from "./shared";
 
 export interface Env extends AuthConfig {
   DB: D1Database;
@@ -85,6 +86,28 @@ function validUrl(value: unknown): string | null {
     const parsed = new URL(candidate);
     return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.toString() : null;
   } catch { return null; }
+}
+
+function active(value: unknown): boolean | null {
+  if (value === undefined) return true;
+  if (value === true || value === 1 || value === "1" || value === "true") return true;
+  if (value === false || value === 0 || value === "0" || value === "false") return false;
+  return null;
+}
+
+function subscriptionValues(payload: Record<string, unknown>) {
+  const name = text(payload.name, 120);
+  const expiresOn = text(payload.expiresOn, 10);
+  const remindBeforeDays = integer(payload.remindBeforeDays, 0, 3660);
+  const rawUrl = payload.url;
+  const url = rawUrl === null || rawUrl === undefined || rawUrl === "" ? null : validUrl(rawUrl);
+  const rawNote = payload.note;
+  const note = rawNote === null || rawNote === undefined || rawNote === "" ? null : text(rawNote, 500);
+  const isActive = active(payload.isActive);
+  if (!name || !expiresOn || subscriptionReminderDate(expiresOn, 0) !== expiresOn || typeof remindBeforeDays !== "number" || typeof isActive !== "boolean"
+    || (rawUrl !== null && rawUrl !== undefined && rawUrl !== "" && !url)
+    || (rawNote !== null && rawNote !== undefined && rawNote !== "" && !note)) return null;
+  return { name, expiresOn, remindBeforeDays, url, note, isActive };
 }
 
 export function sameOrigin(request: Request): boolean {
@@ -196,6 +219,27 @@ async function saveEntry(env: Env, payload: Record<string, unknown>, id?: number
   return json({ id: result.meta.last_row_id }, { status: 201 });
 }
 
+async function saveSubscription(env: Env, payload: Record<string, unknown>, id?: number): Promise<Response> {
+  const value = subscriptionValues(payload);
+  if (!value) return error("订阅信息无效。", 400);
+  const now = Date.now();
+  try {
+    if (id) {
+      const existing = await env.DB.prepare("SELECT id FROM subscriptions WHERE id = ?").bind(id).first<DbRow>();
+      if (!existing) return error("订阅不存在。", 404);
+      await env.DB.prepare("UPDATE subscriptions SET name = ?, expires_on = ?, remind_before_days = ?, url = ?, note = ?, is_active = ?, updated_at = ? WHERE id = ?")
+        .bind(value.name, value.expiresOn, value.remindBeforeDays, value.url, value.note, value.isActive ? 1 : 0, now, id).run();
+      return json({ ok: true });
+    }
+    const result = await env.DB.prepare("INSERT INTO subscriptions (name, expires_on, remind_before_days, url, note, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(value.name, value.expiresOn, value.remindBeforeDays, value.url, value.note, value.isActive ? 1 : 0, now, now).run();
+    return json({ id: result.meta.last_row_id }, { status: 201 });
+  } catch (caught) {
+    if (subscriptionStorageMissing(caught)) return error("订阅提醒尚未初始化，请先执行数据库迁移 0008_subscriptions.sql。", 503);
+    return error("订阅信息无法保存。", 409);
+  }
+}
+
 function orderedIds(value: unknown): number[] | null {
   if (!Array.isArray(value)) return null;
   const ids = value.map((item) => integer(item, 1, Number.MAX_SAFE_INTEGER));
@@ -240,6 +284,32 @@ async function adminApi(request: Request, env: Env, path: string): Promise<Respo
   }
   if (path === "/api/admin/reminder-settings" && request.method === "GET") return json(await loadReminderSettings(env));
   if (path === "/api/admin/reminder-settings" && request.method === "PUT") return updateReminderSettings(env, (await body(request)) ?? {});
+  if (path === "/api/admin/subscriptions" && request.method === "GET") {
+    try {
+      const payload: SubscriptionListPayload = { subscriptions: await loadSubscriptions(env), storageReady: true };
+      return json(payload);
+    } catch (caught) {
+      if (subscriptionStorageMissing(caught)) return json({ subscriptions: [], storageReady: false } satisfies SubscriptionListPayload);
+      throw caught;
+    }
+  }
+  const subscriptionMatch = path.match(/^\/api\/admin\/subscriptions(?:\/(\d+))?$/);
+  if (subscriptionMatch) {
+    const id = subscriptionMatch[1] ? Number(subscriptionMatch[1]) : undefined;
+    if (!id && request.method === "POST") return saveSubscription(env, (await body(request)) ?? {});
+    if (id && request.method === "PUT") return saveSubscription(env, (await body(request)) ?? {}, id);
+    if (id && request.method === "DELETE") {
+      try {
+        const existing = await env.DB.prepare("SELECT id FROM subscriptions WHERE id = ?").bind(id).first<DbRow>();
+        if (!existing) return error("订阅不存在。", 404);
+        await env.DB.prepare("DELETE FROM subscriptions WHERE id = ?").bind(id).run();
+        return json({ ok: true });
+      } catch (caught) {
+        if (subscriptionStorageMissing(caught)) return error("订阅提醒尚未初始化，请先执行数据库迁移 0008_subscriptions.sql。", 503);
+        throw caught;
+      }
+    }
+  }
   if (path === "/api/admin/categories/reorder" && request.method === "POST") {
     const ids = orderedIds((await body(request))?.ids);
     return ids ? saveOrder(env, "categories", ids) : error("排序信息无效。", 400);

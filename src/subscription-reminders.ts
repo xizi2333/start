@@ -1,21 +1,12 @@
+import type { Subscription } from "./shared";
+
 type DbRow = Record<string, unknown>;
 
 export interface SubscriptionReminderEnv {
   DB: D1Database;
 }
 
-export interface DueSubscriptionReminder {
-  id: number;
-  name: string;
-  expiresOn: string;
-  remindBeforeDays: number;
-  url: string | null;
-  note: string | null;
-}
-
-type SubscriptionReminderRow = DueSubscriptionReminder & {
-  lastNotifiedExpiryOn: string | null;
-};
+export type DueSubscriptionReminder = Pick<Subscription, "id" | "name" | "expiresOn" | "remindBeforeDays" | "url" | "note">;
 
 const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -38,7 +29,7 @@ export function subscriptionReminderDate(expiresOn: string, remindBeforeDays: nu
 }
 
 export function isSubscriptionReminderDue(
-  subscription: Pick<SubscriptionReminderRow, "expiresOn" | "remindBeforeDays" | "lastNotifiedExpiryOn">,
+  subscription: Pick<Subscription, "expiresOn" | "remindBeforeDays" | "lastNotifiedExpiryOn">,
   currentDate: string,
 ): boolean {
   if (!parseDateKey(currentDate) || subscription.lastNotifiedExpiryOn === subscription.expiresOn) return false;
@@ -61,7 +52,7 @@ function urlValue(value: unknown): string | null {
   }
 }
 
-function rowToSubscription(row: DbRow): SubscriptionReminderRow | null {
+export function subscriptionFromRow(row: DbRow): Subscription | null {
   const id = Number(row.id);
   const name = textValue(row.name);
   const expiresOn = textValue(row.expires_on);
@@ -75,6 +66,7 @@ function rowToSubscription(row: DbRow): SubscriptionReminderRow | null {
     remindBeforeDays,
     url: urlValue(row.url),
     note: textValue(row.note),
+    isActive: row.is_active === undefined ? true : Number(row.is_active) === 1,
     lastNotifiedExpiryOn: textValue(row.last_notified_expiry_on),
   };
 }
@@ -92,14 +84,21 @@ export async function loadDueSubscriptionReminders(
   try {
     const result = await env.DB.prepare("SELECT id, name, expires_on, remind_before_days, url, note, last_notified_expiry_on FROM subscriptions WHERE is_active = 1 ORDER BY expires_on, id").all<DbRow>();
     return result.results
-      .map(rowToSubscription)
-      .filter((subscription): subscription is SubscriptionReminderRow => Boolean(subscription))
-      .filter((subscription) => isSubscriptionReminderDue(subscription, currentDate))
-      .map(({ lastNotifiedExpiryOn: _lastNotifiedExpiryOn, ...subscription }) => subscription);
+      .map(subscriptionFromRow)
+      .filter((subscription): subscription is Subscription => Boolean(subscription))
+      .filter((subscription) => subscription.isActive && isSubscriptionReminderDue(subscription, currentDate))
+      .map(({ isActive: _isActive, lastNotifiedExpiryOn: _lastNotifiedExpiryOn, ...subscription }) => subscription);
   } catch (caught) {
     if (subscriptionStorageMissing(caught)) return [];
     throw caught;
   }
+}
+
+export async function loadSubscriptions(env: SubscriptionReminderEnv): Promise<Subscription[]> {
+  const result = await env.DB.prepare("SELECT id, name, expires_on, remind_before_days, url, note, is_active, last_notified_expiry_on FROM subscriptions ORDER BY is_active DESC, expires_on, id").all<DbRow>();
+  return result.results
+    .map(subscriptionFromRow)
+    .filter((subscription): subscription is Subscription => Boolean(subscription));
 }
 
 export function buildSubscriptionReminderUpdates(

@@ -1,9 +1,9 @@
 import "./styles.css";
-import type { Category, Entry, NavigationPayload, Reminder, ReminderSettings, Subcategory } from "./shared";
+import type { Category, Entry, NavigationPayload, Reminder, ReminderSettings, Subcategory, Subscription, SubscriptionListPayload } from "./shared";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 
-type Modal = "category" | "entry" | "subcategory" | "reminders" | "reminder-settings" | null;
+type Modal = "category" | "entry" | "subcategory" | "reminders" | "reminder-settings" | "subscriptions" | "subscription" | null;
 const searchEngines = {
   internal: { label: "站内", url: "" },
   google: { label: "谷歌", url: "https://www.google.com/search?q=" },
@@ -17,6 +17,8 @@ const state: {
   navigation: NavigationPayload | null;
   reminders: Reminder[];
   reminderSettings: ReminderSettings;
+  subscriptions: Subscription[];
+  subscriptionStorageReady: boolean;
   selectedCategory: number | null;
   selectedSubcategory: string | null;
   selectedEngine: SearchEngine;
@@ -26,11 +28,14 @@ const state: {
   editingCategory: Category | null;
   editingSubcategory: Subcategory | null;
   editingEntry: Entry | null;
+  editingSubscription: Subscription | null;
 } = {
   publicNavigation: null,
   navigation: null,
   reminders: [],
   reminderSettings: { adminEmail: null, deliveryConfigured: false, storageReady: true },
+  subscriptions: [],
+  subscriptionStorageReady: true,
   selectedCategory: null,
   selectedSubcategory: null,
   selectedEngine: "internal",
@@ -40,6 +45,7 @@ const state: {
   editingCategory: null,
   editingSubcategory: null,
   editingEntry: null,
+  editingSubscription: null,
 };
 
 let mutationPending = false;
@@ -114,6 +120,7 @@ function navigationShell(content: string, admin = false): string {
   const adminTools = admin
       ? `<a href="/" class="header-link">查看公开页</a>
          <button class="header-action ${state.isManaging ? "is-active" : ""}" type="button" data-action="toggle-manage">${state.isManaging ? "完成管理" : "管理"}</button>
+         <button class="header-link" type="button" data-action="open-subscriptions">订阅</button>
          <button class="header-link" type="button" data-action="open-reminder-settings">提醒邮箱</button>
          <button class="header-reminder" type="button" data-action="open-reminders">待签到${state.reminders.length ? `<span>${state.reminders.length}</span>` : ""}</button>
        <button class="header-link" type="button" data-action="logout">退出</button>`
@@ -399,12 +406,60 @@ function reminderSettingsModal(): string {
   return modalShell("签到邮件提醒", `<form id="reminder-settings-form" class="stack-form"><p class="reminder-settings-copy">每天北京时间 20:00 检查待签到项目。</p><label>管理员收件邮箱<input name="adminEmail" type="email" required maxlength="254" autocomplete="email" value="${escape(settings.adminEmail)}" autofocus /></label>${status}<div class="form-actions"><button class="primary-button" type="submit" ${settings.storageReady ? "" : "disabled"}>保存邮箱</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
 }
 
+function subscriptionStatus(subscription: Subscription): string {
+  if (!subscription.isActive) return `<span class="subscription-status is-inactive">已停用</span>`;
+  if (subscription.lastNotifiedExpiryOn === subscription.expiresOn) return `<span class="subscription-status is-notified">已提醒</span>`;
+  return `<span class="subscription-status is-active">启用</span>`;
+}
+
+function subscriptionsModal(): string {
+  const storageStatus = state.subscriptionStorageReady
+    ? ""
+    : `<p class="reminder-settings-status is-warning">需要先执行数据库迁移 0008_subscriptions.sql，之后才能保存订阅。</p>`;
+  const list = state.subscriptionStorageReady
+    ? state.subscriptions.length
+      ? `<div class="subscription-list">${state.subscriptions.map((subscription) => `<article class="subscription-item ${subscription.isActive ? "" : "is-inactive"}">
+          <div class="subscription-item-main">
+            <div class="subscription-item-heading"><strong>${escape(subscription.name)}</strong>${subscriptionStatus(subscription)}</div>
+            <p>到期 ${escape(subscription.expiresOn)} · 提前 ${escape(subscription.remindBeforeDays)} 天</p>
+            ${subscription.note ? `<p>${escape(subscription.note)}</p>` : ""}
+            ${subscription.url ? `<a href="${escape(subscription.url)}" target="_blank" rel="noopener noreferrer">打开管理链接 ↗</a>` : ""}
+          </div>
+          <div class="subscription-item-actions">
+            ${actionButton("编辑", "edit-subscription", subscription.id)}
+            ${actionButton(subscription.isActive ? "停用" : "启用", "toggle-subscription", subscription.id)}
+            ${actionButton("删除", "delete-subscription", subscription.id, "", "danger-control")}
+          </div>
+        </article>`).join("")}</div>`
+      : `<div class="subscription-empty"><span aria-hidden="true">⏳</span><h3>还没有订阅</h3><p>添加会员、域名或服务的到期日期，Cron 会按时提醒你。</p></div>`
+    : "";
+  return modalShell("订阅提醒", `<div class="subscription-toolbar"><p>每天北京时间 20:00 检查，到期前按设定天数提醒一次。</p>${actionButton("添加订阅", "new-subscription", undefined, state.subscriptionStorageReady ? "" : "disabled", "primary-button")}</div>${storageStatus}${list}`);
+}
+
+function subscriptionForm(): string {
+  const subscription = state.editingSubscription;
+  const isActive = subscription?.isActive ?? true;
+  return modalShell(subscription ? "编辑订阅" : "添加订阅", `<form id="subscription-form" class="stack-form">
+    <label>订阅名称<input name="name" required maxlength="120" value="${escape(subscription?.name)}" autofocus /></label>
+    <div class="form-two">
+      <label>到期日期<input name="expiresOn" required type="date" value="${escape(subscription?.expiresOn)}" /></label>
+      <label>提前提醒天数<input name="remindBeforeDays" required type="number" min="0" max="3660" value="${escape(subscription?.remindBeforeDays ?? 7)}" /><span class="form-hint">0 表示到期当天提醒。</span></label>
+    </div>
+    <label>管理链接（可选）<input name="url" type="url" maxlength="2000" value="${escape(subscription?.url)}" placeholder="https://…" /></label>
+    <label>备注（可选）<textarea name="note" maxlength="500" rows="2">${escape(subscription?.note)}</textarea></label>
+    <label>状态<select name="isActive"><option value="1" ${isActive ? "selected" : ""}>启用</option><option value="0" ${isActive ? "" : "selected"}>停用</option></select></label>
+    <div class="form-actions"><button class="primary-button" type="submit">${subscription ? "保存订阅" : "添加订阅"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div>
+  </form>`);
+}
+
 function modal(): string {
   if (state.modal === "category") return categoryForm();
   if (state.modal === "entry") return entryForm(state.navigation?.categories ?? []);
   if (state.modal === "subcategory") return subcategoryForm();
   if (state.modal === "reminders") return remindersModal();
   if (state.modal === "reminder-settings") return reminderSettingsModal();
+  if (state.modal === "subscriptions") return subscriptionsModal();
+  if (state.modal === "subscription") return subscriptionForm();
   return "";
 }
 
@@ -438,14 +493,17 @@ async function renderAdmin() {
   try {
     const auth = await api<{ authenticated: boolean }>("/api/auth/me", { headers: {} });
     if (!auth.authenticated) return renderLogin();
-    const [navigation, reminderData, reminderSettings] = await Promise.all([
+    const [navigation, reminderData, reminderSettings, subscriptionData] = await Promise.all([
       api<NavigationPayload>("/api/admin/navigation", { headers: {} }),
       api<{ reminders: Reminder[] }>("/api/admin/reminders", { headers: {} }),
       api<ReminderSettings>("/api/admin/reminder-settings", { headers: {} }),
+      api<SubscriptionListPayload>("/api/admin/subscriptions", { headers: {} }),
     ]);
     state.navigation = navigation;
     state.reminders = reminderData.reminders;
     state.reminderSettings = reminderSettings;
+    state.subscriptions = subscriptionData.subscriptions;
+    state.subscriptionStorageReady = subscriptionData.storageReady;
     renderAdminView();
   } catch (caught) {
     renderFailure(caught);
@@ -701,6 +759,7 @@ function closeModal() {
   state.editingCategory = null;
   state.editingSubcategory = null;
   state.editingEntry = null;
+  state.editingSubscription = null;
   renderAdminView();
 }
 
@@ -828,6 +887,23 @@ function bindAdminEvents() {
       endMutation(form);
     }
   });
+  app.querySelector<HTMLFormElement>("#subscription-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
+    if (!beginMutation(form, "保存中…")) return;
+    try {
+      const editing = state.editingSubscription;
+      await api(editing ? `/api/admin/subscriptions/${editing.id}` : "/api/admin/subscriptions", { method: editing ? "PUT" : "POST", body: JSON.stringify(formValue(form)) });
+      state.editingSubscription = null;
+      state.modal = "subscriptions";
+      notice(editing ? "订阅已保存。" : "订阅已添加。");
+      await renderAdmin();
+    } catch (caught) {
+      notice(messageOf(caught), "error");
+    } finally {
+      endMutation(form);
+    }
+  });
   app.querySelector<HTMLFormElement>("#category-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;
@@ -913,6 +989,13 @@ async function handleAdminAction(node: HTMLButtonElement) {
     state.editingCategory = null;
     state.editingSubcategory = null;
     state.editingEntry = null;
+    state.editingSubscription = null;
+    renderAdminView();
+    return;
+  }
+  if (action === "open-subscriptions") {
+    state.editingSubscription = null;
+    state.modal = "subscriptions";
     renderAdminView();
     return;
   }
@@ -948,6 +1031,19 @@ async function handleAdminAction(node: HTMLButtonElement) {
     renderAdminView();
     return;
   }
+  if (action === "new-subscription") {
+    state.editingSubscription = null;
+    state.modal = "subscription";
+    renderAdminView();
+    return;
+  }
+  if (action === "edit-subscription") {
+    state.editingSubscription = state.subscriptions.find((item) => item.id === id) ?? null;
+    if (!state.editingSubscription) return;
+    state.modal = "subscription";
+    renderAdminView();
+    return;
+  }
   if (action === "new-subcategory") {
     state.editingSubcategory = null;
     state.modal = "subcategory";
@@ -969,17 +1065,36 @@ async function handleAdminAction(node: HTMLButtonElement) {
   }
   if (action === "delete-category" && !confirm("删除空分类？分类中的站点必须先移动或删除。")) return;
   if (action === "delete-entry" && !confirm("删除此站点？")) return;
-  if (!["delete-category", "delete-entry", "check-in"].includes(action)) return;
+  if (action === "delete-subscription" && !confirm("删除此订阅？")) return;
+  if (!["delete-category", "delete-entry", "check-in", "delete-subscription", "toggle-subscription"].includes(action)) return;
   if (!beginMutation(node, "处理中…")) return;
   try {
     if (action === "delete-category") {
       await api(`/api/admin/categories/${id}`, { method: "DELETE", body: "{}" });
     } else if (action === "delete-entry") {
       await api(`/api/admin/entries/${id}`, { method: "DELETE", body: "{}" });
-    } else {
+    } else if (action === "check-in") {
       await api(`/api/admin/entries/${id}/check-in`, { method: "POST", body: "{}" });
+    } else {
+      const subscription = state.subscriptions.find((item) => item.id === id);
+      if (!subscription) return;
+      if (action === "delete-subscription") {
+        await api(`/api/admin/subscriptions/${id}`, { method: "DELETE", body: "{}" });
+      } else {
+        await api(`/api/admin/subscriptions/${id}`, {
+          method: "PUT",
+          body: JSON.stringify({
+            name: subscription.name,
+            expiresOn: subscription.expiresOn,
+            remindBeforeDays: subscription.remindBeforeDays,
+            url: subscription.url,
+            note: subscription.note,
+            isActive: !subscription.isActive,
+          }),
+        });
+      }
     }
-    notice(action === "check-in" ? "已记录本次签到。" : "已更新。");
+    notice(action === "check-in" ? "已记录本次签到。" : action === "delete-subscription" ? "订阅已删除。" : action === "toggle-subscription" ? "订阅状态已更新。" : "已更新。");
     await renderAdmin();
   } catch (caught) {
     notice(messageOf(caught), "error");

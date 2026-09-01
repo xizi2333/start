@@ -174,6 +174,27 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 .reminder-settings-status.is-ready { border-color: #bfe5d2; color: #267355; background: #eefaf4; }
 .reminder-settings-status.is-warning { border-color: #eadbb8; color: #84672c; background: #fffaf0; }
 .form-actions { display: flex; flex-wrap: wrap; gap: 9px; padding-top: 4px; }
+.subscription-toolbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.subscription-toolbar p { margin: 0; color: #5f6f87; font-size: 13px; line-height: 1.6; }
+.subscription-toolbar .primary-button { flex: 0 0 auto; white-space: nowrap; }
+.subscription-list { display: grid; gap: 10px; }
+.subscription-item { display: grid; gap: 10px; padding: 12px; border: 1px solid #dce6f2; border-radius: 14px; background: #fbfcff; }
+.subscription-item.is-inactive { opacity: .72; }
+.subscription-item-main { display: grid; gap: 3px; min-width: 0; }
+.subscription-item-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.subscription-item-heading strong { min-width: 0; overflow: hidden; color: #30415b; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.subscription-item-main p { margin: 0; overflow: hidden; color: #7a899e; font-size: 12px; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+.subscription-item-main a { width: fit-content; max-width: 100%; overflow: hidden; color: #346dc8; font-size: 12px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.subscription-status { display: inline-flex; align-items: center; min-height: 21px; border-radius: 999px; padding: 0 8px; font-size: 10px; font-weight: 800; }
+.subscription-status.is-active { color: #177352; background: #dff6ea; }
+.subscription-status.is-notified { color: #6b5b9d; background: #eee9ff; }
+.subscription-status.is-inactive { color: #68778f; background: #e9eef6; }
+.subscription-item-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.subscription-item-actions .control-button, .subscription-item-actions .danger-control { min-height: 32px; }
+.subscription-empty { display: grid; justify-items: center; gap: 5px; padding: 28px 15px 12px; color: #738298; text-align: center; }
+.subscription-empty span { display: grid; width: 45px; height: 45px; place-items: center; border-radius: 15px; color: #416fae; background: #eaf2ff; font-size: 21px; }
+.subscription-empty h3 { margin: 8px 0 0; color: #35445e; font-size: 17px; }
+.subscription-empty p { margin: 0; font-size: 12px; line-height: 1.55; }
 .reminder-list { display: grid; gap: 10px; }
 .reminder-item { display: grid; grid-template-columns: 42px 1fr auto; align-items: center; gap: 12px; padding: 12px; border: 1px solid #dce6f2; border-radius: 14px; background: #fbfcff; }
 .reminder-icon { display: grid; width: 42px; height: 42px; place-items: center; overflow: hidden; border-radius: 12px; background: #eef4ff; font-size: 21px; }
@@ -225,6 +246,7 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
   .navigation-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .nav-card, .nav-card-link { min-height: 142px; }
   .form-two { grid-template-columns: 1fr; }
+  .subscription-toolbar { flex-direction: column; }
   .emoji-picker-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .reminder-item { grid-template-columns: 40px 1fr; }
   .reminder-item .primary-button { grid-column: 2; justify-self: start; }

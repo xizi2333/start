@@ -48,3 +48,19 @@ export interface ReminderSettings {
   deliveryConfigured: boolean;
   storageReady: boolean;
 }
+
+export interface Subscription {
+  id: number;
+  name: string;
+  expiresOn: string;
+  remindBeforeDays: number;
+  url: string | null;
+  note: string | null;
+  isActive: boolean;
+  lastNotifiedExpiryOn: string | null;
+}
+
+export interface SubscriptionListPayload {
+  subscriptions: Subscription[];
+  storageReady: boolean;
+}

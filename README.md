@@ -80,7 +80,7 @@
 
 ### 订阅到期提醒（MVP）
 
-订阅提醒和导航站点的签到提醒共用同一个每日 Cron、管理员邮箱和 Resend 配置。当前 MVP 不增加网页管理界面或管理员 API，订阅数据直接通过 Cloudflare D1 Console 或 Wrangler SQL 维护，适合订阅数量较少的个人使用。
+订阅提醒和导航站点的签到提醒共用同一个每日 Cron、管理员邮箱和 Resend 配置。当前 MVP 在管理员页面提供基础的新增、编辑、启用/停用和删除功能，相关接口复用现有管理员会话保护，适合订阅数量较少的个人使用。
 
 - `expires_on` 使用北京时间日期格式 `YYYY-MM-DD`。
 - `remind_before_days` 为 `7` 表示提前 7 天，`0` 表示到期当天。
@@ -263,10 +263,11 @@ node .\node_modules\wrangler\bin\wrangler.js deploy
 1. 打开 `/`，确认访客只能看到公开内容。
 2. 打开 `/admin`，确认可以登录并看到管理操作。
 3. 在右上角打开 `提醒邮箱`，确认邮箱可以保存和更换。
-4. 检查 Cloudflare D1 中存在 `reminder_settings` 和 `reminder_email_deliveries`。
-5. 检查 Cloudflare Worker 的 Triggers 中存在 `0 12 * * *`。
-6. 准备一个测试用逾期站点，等待 Cron 或使用受控的测试方式验证邮件。
-7. 在 Resend 的发送日志中确认邮件状态。
+4. 在管理员页面打开 `订阅`，确认可以新增、编辑和停用订阅。
+5. 检查 Cloudflare D1 中存在 `reminder_settings`、`reminder_email_deliveries` 和 `subscriptions`。
+6. 检查 Cloudflare Worker 的 Triggers 中存在 `0 12 * * *`。
+7. 准备一个测试用逾期站点或订阅，等待 Cron 或使用受控的测试方式验证邮件。
+8. 在 Resend 的发送日志中确认邮件状态。
 
 没有逾期项目时不会发送测试邮件；保存邮箱本身也不会立即发送邮件。
 
@@ -311,7 +312,7 @@ npm.cmd test
 - 邮件提醒依赖 Cloudflare Cron、D1 和 Resend 三部分同时正常工作。
 - 邮件使用北京时间日期去重，每个北京时间日期最多发送一封汇总邮件。
 - 邮件提醒只在检查时发送，不会因为刚保存管理员邮箱就立即发送。
-- 订阅提醒 MVP 暂时需要通过 D1 Console 或 Wrangler SQL 手动维护数据。
+- 订阅提醒管理界面只覆盖少量记录的基础维护；批量导入等操作仍可通过 D1 Console 或 Wrangler SQL 完成。
 - 订阅提醒每个到期日期只发送一次，不包含过期后重复提醒、自动续订或支付记录。
 - 站内搜索只匹配站点名称、网址、公开备注、分类和子分类，不匹配私密备注。
 - 当前项目没有单独提交自动化 GitHub Actions 工作流；如果未使用 Cloudflare Workers Builds，需要手动运行 Wrangler 部署命令。
