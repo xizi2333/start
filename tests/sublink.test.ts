@@ -8,7 +8,12 @@ describe("无状态订阅转换", () => {
   it("提供转换页面和 subconverter 接口", async () => {
     const page = await app.fetch(new Request("https://nav.example/sublink"));
     expect(page.status).toBe(200);
-    expect(await page.text()).toContain("订阅转换");
+    const pageHtml = await page.text();
+    expect(pageHtml).toContain("订阅转换");
+    expect(pageHtml).toContain("自定义规则");
+    const clientScript = pageHtml.match(/<script>([\s\S]*)<\/script>/)?.[1];
+    expect(clientScript).toBeTruthy();
+    expect(() => new Function(clientScript!)).not.toThrow();
 
     const subconverter = await app.fetch(new Request("https://nav.example/sublink/subconverter?selectedRules=minimal"));
     expect(subconverter.status).toBe(200);

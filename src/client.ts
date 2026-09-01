@@ -120,10 +120,9 @@ function navigationShell(content: string, admin = false): string {
   const adminTools = admin
     ? `<a href="/" class="header-link">查看公开页</a>
          <button class="header-action ${state.isManaging ? "is-active" : ""}" type="button" data-action="toggle-manage">${state.isManaging ? "完成管理" : "管理"}</button>
-         <a href="/sublink/" class="header-link">订阅转换</a>
          <button class="header-reminder" type="button" data-action="open-reminder-hub">提醒${state.reminders.length ? `<span>${state.reminders.length}</span>` : ""}</button>
        <button class="header-link" type="button" data-action="logout">退出</button>`
-    : `<a href="/sublink/" class="header-link">订阅转换</a><a href="/admin" class="header-action">管理</a>`;
+    : `<a href="/admin" class="header-action">管理</a>`;
   return `<header class="site-header"><a class="brand" href="/" aria-label="返回导航首页"><span class="brand-mark" aria-hidden="true">◆</span><span>个人导航</span></a><nav aria-label="页面操作">${adminTools}</nav></header>${content}`;
 }
 
