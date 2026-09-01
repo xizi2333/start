@@ -182,7 +182,9 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 .reminder-hub-item .primary-button { white-space: nowrap; }
 .subscription-toolbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .subscription-toolbar p { margin: 0; color: #5f6f87; font-size: 13px; line-height: 1.6; }
-.subscription-toolbar .primary-button { flex: 0 0 auto; white-space: nowrap; }
+.subscription-toolbar .primary-button { flex: 0 0 auto; margin-top: -4px; white-space: nowrap; }
+.subscription-reminder-control { display: grid; grid-template-columns: minmax(0, 1fr) 23px; align-items: center; gap: 6px; }
+.subscription-reminder-control input { min-width: 0; }
 .subscription-list { display: grid; gap: 10px; }
 .subscription-item { display: grid; gap: 10px; padding: 12px; border: 1px solid #dce6f2; border-radius: 14px; background: #fbfcff; }
 .subscription-item.is-inactive { opacity: .72; }
@@ -197,7 +199,7 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 .subscription-status.is-inactive { color: #68778f; background: #e9eef6; }
 .subscription-item-actions { display: flex; flex-wrap: wrap; gap: 7px; }
 .subscription-item-actions .control-button, .subscription-item-actions .danger-control { min-height: 32px; }
-.subscription-empty { display: grid; justify-items: center; gap: 5px; padding: 28px 15px 12px; color: #738298; text-align: center; }
+.subscription-empty { display: grid; justify-items: center; gap: 5px; padding: 28px 15px 12px; color: #738298; text-align: center; transform: translateY(-16px); }
 .subscription-empty span { display: grid; width: 45px; height: 45px; place-items: center; border-radius: 15px; color: #416fae; background: #eaf2ff; font-size: 21px; }
 .subscription-empty h3 { margin: 8px 0 0; color: #35445e; font-size: 17px; }
 .subscription-empty p { margin: 0; font-size: 12px; line-height: 1.55; }
@@ -208,7 +210,7 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 .reminder-item strong { color: #30415b; font-size: 14px; }
 .reminder-item p { margin: 3px 0; color: #7a899e; font-size: 12px; }
 .reminder-item a { color: #346dc8; font-size: 12px; font-weight: 700; text-decoration: none; }
-.reminder-empty { display: grid; justify-items: center; padding: 30px 15px 12px; margin-bottom: -12px; color: #738298; text-align: center; transform: translateY(-12px); }
+.reminder-empty { display: grid; justify-items: center; padding: 30px 15px 12px; margin-bottom: -12px; color: #738298; text-align: center; transform: translateY(-30px); }
 .reminder-empty span { display: grid; width: 45px; height: 45px; place-items: center; border-radius: 15px; color: #1e8a62; background: #e3f7ed; font-size: 21px; }
 .reminder-empty h3 { margin: 13px 0 5px; color: #35445e; font-size: 17px; }
 

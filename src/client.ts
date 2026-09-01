@@ -417,7 +417,6 @@ function reminderHubModal(): string {
     : settings.adminEmail
       ? `收件邮箱：${settings.adminEmail}`
       : "还没有设置收件邮箱";
-  const emailStatus = settings.deliveryConfigured ? "Resend 发件配置已完成" : "Resend 发件配置未完成";
   return modalShell("提醒中心", `<div class="reminder-hub-list">
     <article class="reminder-hub-item">
       <span class="reminder-icon" aria-hidden="true">⏳</span>
@@ -427,11 +426,11 @@ function reminderHubModal(): string {
     <article class="reminder-hub-item">
       <span class="reminder-icon" aria-hidden="true">✓</span>
       <div class="reminder-hub-copy"><strong>签到提醒</strong><p>${escape(checkInSummary)}</p></div>
-      ${actionButton("查看待签到", "open-reminders", undefined, "", "primary-button compact")}
+      ${actionButton("查看待签", "open-reminders", undefined, "", "primary-button compact")}
     </article>
     <article class="reminder-hub-item">
       <span class="reminder-icon" aria-hidden="true">✉</span>
-      <div class="reminder-hub-copy"><strong>提醒邮箱</strong><p>${escape(emailSummary)} · ${escape(emailStatus)}</p></div>
+      <div class="reminder-hub-copy"><strong>提醒邮箱</strong><p>${escape(emailSummary)}</p></div>
       ${actionButton("设置邮箱", "open-reminder-settings", undefined, "", "primary-button compact")}
     </article>
   </div>`);
@@ -474,10 +473,10 @@ function subscriptionForm(): string {
     <label>订阅名称<input name="name" required maxlength="120" value="${escape(subscription?.name)}" autofocus /></label>
     <div class="form-two">
       <label>到期日期<input name="expiresOn" required type="date" value="${escape(subscription?.expiresOn)}" /></label>
-      <label>提前提醒天数<input name="remindBeforeDays" required type="number" min="0" max="3660" value="${escape(subscription?.remindBeforeDays ?? 7)}" /><span class="form-hint">0 表示到期当天提醒。</span></label>
+      <label>提前提醒天数<span class="subscription-reminder-control"><input name="remindBeforeDays" required type="number" min="0" max="3660" value="${escape(subscription?.remindBeforeDays ?? 7)}" /><button class="reminder-help" type="button" aria-label="提前提醒天数说明" data-tooltip="0 表示到期当天提醒。">?</button></span></label>
     </div>
-    <label>管理链接（可选）<input name="url" type="url" maxlength="2000" value="${escape(subscription?.url)}" placeholder="https://…" /></label>
-    <label>备注（可选）<textarea name="note" maxlength="500" rows="2">${escape(subscription?.note)}</textarea></label>
+    <label>管理链接<input name="url" type="url" maxlength="2000" value="${escape(subscription?.url)}" /></label>
+    <label>备注<textarea name="note" maxlength="500" rows="2">${escape(subscription?.note)}</textarea></label>
     <label>状态<select name="isActive"><option value="1" ${isActive ? "selected" : ""}>启用</option><option value="0" ${isActive ? "" : "selected"}>停用</option></select></label>
     <div class="form-actions"><button class="primary-button" type="submit">${subscription ? "保存订阅" : "添加订阅"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div>
   </form>`);
