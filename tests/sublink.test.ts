@@ -11,7 +11,12 @@ describe("无状态订阅转换", () => {
     const pageHtml = await page.text();
     expect(pageHtml).toContain("订阅转换");
     expect(pageHtml).toContain("自定义规则");
-    const clientScript = pageHtml.match(/<script>([\s\S]*)<\/script>/)?.[1];
+    expect(pageHtml).not.toContain("保存配置");
+    expect(pageHtml).not.toContain("生成短链接");
+    const scripts: string[] = pageHtml.split("<script>").slice(1);
+    const clientScript = scripts
+      .map((script: string) => script.split("</script>")[0])
+      .find((script: string) => script.includes("window.formData"));
     expect(clientScript).toBeTruthy();
     expect(() => new Function(clientScript!)).not.toThrow();
 

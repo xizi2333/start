@@ -5,7 +5,6 @@ import { ClashConfigBuilder } from "../builders/ClashConfigBuilder.js";
 import { SingboxConfigBuilder } from "../builders/SingboxConfigBuilder.js";
 import { SurgeConfigBuilder } from "../builders/SurgeConfigBuilder.js";
 import { generateSubconverterConfig, PREDEFINED_RULE_SETS, SING_BOX_CONFIG } from "../config/index.js";
-import { createTranslator, resolveLanguage } from "../i18n/index.js";
 import { encodeBase64, tryDecodeSubscriptionLines } from "../utils.js";
 import { ServiceError } from "../services/errors.js";
 import { ConverterPage } from "../page.jsx";
@@ -23,11 +22,10 @@ export function createConverterApp({ basePath = "/sublink" } = {}) {
     const header = getRequestHeader(c.req, "Accept-Language");
     const lang = c.req.query("lang") || header?.split(",")[0] || "zh-CN";
     c.set("lang", lang);
-    c.set("t", createTranslator(lang));
     await next();
   });
 
-  const page = (c) => c.html(<ConverterPage basePath={normalizedBasePath || "/"} />);
+  const page = (c) => c.html(<ConverterPage basePath={normalizedBasePath || "/"} lang={c.get("lang")} />);
   app.get(normalizedBasePath || "/", page);
   if (normalizedBasePath) app.get(`${normalizedBasePath}/`, page);
 
