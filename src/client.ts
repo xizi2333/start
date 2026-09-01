@@ -3,7 +3,7 @@ import type { Category, Entry, NavigationPayload, Reminder, ReminderSettings, Su
 
 const app = document.querySelector<HTMLElement>("#app")!;
 
-type Modal = "category" | "entry" | "subcategory" | "reminders" | "reminder-settings" | "subscriptions" | "subscription" | null;
+type Modal = "category" | "entry" | "subcategory" | "reminders" | "reminder-settings" | "reminder-hub" | "subscriptions" | "subscription" | null;
 const searchEngines = {
   internal: { label: "站内", url: "" },
   google: { label: "谷歌", url: "https://www.google.com/search?q=" },
@@ -120,9 +120,7 @@ function navigationShell(content: string, admin = false): string {
   const adminTools = admin
       ? `<a href="/" class="header-link">查看公开页</a>
          <button class="header-action ${state.isManaging ? "is-active" : ""}" type="button" data-action="toggle-manage">${state.isManaging ? "完成管理" : "管理"}</button>
-         <button class="header-link" type="button" data-action="open-subscriptions">订阅</button>
-         <button class="header-link" type="button" data-action="open-reminder-settings">提醒邮箱</button>
-         <button class="header-reminder" type="button" data-action="open-reminders">待签到${state.reminders.length ? `<span>${state.reminders.length}</span>` : ""}</button>
+         <button class="header-reminder" type="button" data-action="open-reminder-hub">提醒${state.reminders.length ? `<span>${state.reminders.length}</span>` : ""}</button>
        <button class="header-link" type="button" data-action="logout">退出</button>`
     : `<a href="/admin" class="header-action">管理</a>`;
   return `<header class="site-header"><a class="brand" href="/" aria-label="返回导航首页"><span class="brand-mark" aria-hidden="true">◆</span><span>个人导航</span></a><nav aria-label="页面操作">${adminTools}</nav></header>${content}`;
@@ -406,6 +404,39 @@ function reminderSettingsModal(): string {
   return modalShell("签到邮件提醒", `<form id="reminder-settings-form" class="stack-form"><p class="reminder-settings-copy">每天北京时间 20:00 检查待签到项目。</p><label>管理员收件邮箱<input name="adminEmail" type="email" required maxlength="254" autocomplete="email" value="${escape(settings.adminEmail)}" autofocus /></label>${status}<div class="form-actions"><button class="primary-button" type="submit" ${settings.storageReady ? "" : "disabled"}>保存邮箱</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
 }
 
+function reminderHubModal(): string {
+  const settings = state.reminderSettings;
+  const subscriptionSummary = !state.subscriptionStorageReady
+    ? "订阅表尚未初始化"
+    : state.subscriptions.length
+      ? `已维护 ${state.subscriptions.length} 个订阅`
+      : "还没有添加订阅";
+  const checkInSummary = state.reminders.length ? `${state.reminders.length} 个项目待签到` : "当前没有待签到项目";
+  const emailSummary = !settings.storageReady
+    ? "邮箱设置表尚未初始化"
+    : settings.adminEmail
+      ? `收件邮箱：${settings.adminEmail}`
+      : "还没有设置收件邮箱";
+  const emailStatus = settings.deliveryConfigured ? "Resend 发件配置已完成" : "Resend 发件配置未完成";
+  return modalShell("提醒中心", `<div class="reminder-hub-list">
+    <article class="reminder-hub-item">
+      <span class="reminder-icon" aria-hidden="true">⏳</span>
+      <div class="reminder-hub-copy"><strong>订阅提醒</strong><p>${escape(subscriptionSummary)}</p></div>
+      ${actionButton("管理订阅", "open-subscriptions", undefined, "", "primary-button compact")}
+    </article>
+    <article class="reminder-hub-item">
+      <span class="reminder-icon" aria-hidden="true">✓</span>
+      <div class="reminder-hub-copy"><strong>签到提醒</strong><p>${escape(checkInSummary)}</p></div>
+      ${actionButton("查看待签到", "open-reminders", undefined, "", "primary-button compact")}
+    </article>
+    <article class="reminder-hub-item">
+      <span class="reminder-icon" aria-hidden="true">✉</span>
+      <div class="reminder-hub-copy"><strong>提醒邮箱</strong><p>${escape(emailSummary)} · ${escape(emailStatus)}</p></div>
+      ${actionButton("设置邮箱", "open-reminder-settings", undefined, "", "primary-button compact")}
+    </article>
+  </div>`);
+}
+
 function subscriptionStatus(subscription: Subscription): string {
   if (!subscription.isActive) return `<span class="subscription-status is-inactive">已停用</span>`;
   if (subscription.lastNotifiedExpiryOn === subscription.expiresOn) return `<span class="subscription-status is-notified">已提醒</span>`;
@@ -458,6 +489,7 @@ function modal(): string {
   if (state.modal === "subcategory") return subcategoryForm();
   if (state.modal === "reminders") return remindersModal();
   if (state.modal === "reminder-settings") return reminderSettingsModal();
+  if (state.modal === "reminder-hub") return reminderHubModal();
   if (state.modal === "subscriptions") return subscriptionsModal();
   if (state.modal === "subscription") return subscriptionForm();
   return "";
@@ -996,6 +1028,12 @@ async function handleAdminAction(node: HTMLButtonElement) {
   if (action === "open-subscriptions") {
     state.editingSubscription = null;
     state.modal = "subscriptions";
+    renderAdminView();
+    return;
+  }
+  if (action === "open-reminder-hub") {
+    state.editingSubscription = null;
+    state.modal = "reminder-hub";
     renderAdminView();
     return;
   }
