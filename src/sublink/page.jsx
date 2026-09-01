@@ -73,7 +73,8 @@ const styles = `
   .mode-button { border-color: transparent; background: transparent; color: #6b7c99; }
   .mode-button.is-active { background: #fff; color: #2e67d1; box-shadow: 0 2px 8px rgba(52, 79, 125, .12); }
   .custom-list { display: grid; gap: 12px; }
-  .custom-rules-section .helper { margin-top: -10px; }
+  .custom-rules-section .section-heading { margin-bottom: 8px; }
+  .custom-rules-section .helper { margin-top: 0; transform: translateY(-6px); }
   .custom-rule { padding: 16px; border: 1px solid #d9e3f2; border-radius: 14px; background: #f9fbff; }
   .rule-card-head { padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid #e1e8f4; }
   .rule-card-head strong { color: #304463; }
@@ -92,7 +93,8 @@ const styles = `
   .subconverter-line input { min-width: 0; font-size: 13px; color: #536987; }
   .actions-gap, .gap-top { margin-top: 12px; }
   .form-error { margin: 0; font-size: 13px; }
-  .action-row { display: grid; gap: 10px; margin-top: 20px; }
+  .stack > .card { width: 100%; }
+  .action-row { display: grid; gap: 16px; margin-top: 20px; }
   [hidden] { display: none !important; }
   .code-area { min-height: 220px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
   @media (max-width: 680px) {
@@ -482,8 +484,8 @@ export function ConverterPage({ basePath }) {
             <h1>{APP_NAME}</h1>
             <p class="subtitle">{APP_SUBTITLE}，不保存到服务器。</p>
           </section>
-          <section class="card">
-            <form id="converter-form">
+          <form id="converter-form" class="stack">
+            <section class="card">
               <div class="input-heading">
                 <label for="source-input">输入订阅或分享链接</label>
                 <div class="inline-actions">
@@ -492,6 +494,7 @@ export function ConverterPage({ basePath }) {
                 </div>
               </div>
               <textarea id="source-input" required placeholder="每行一个链接，也支持 Base64、Clash YAML、Sing-Box JSON 或 Surge 配置。" />
+            </section>
               <details id="advanced-options" class="card advanced" open="open">
                 <summary class="advanced-summary">高级选项</summary>
                 <div class="advanced-body">
@@ -584,8 +587,7 @@ export function ConverterPage({ basePath }) {
               </div>
               <p id="form-error" class="form-error" role="alert" hidden="hidden" />
               <p class="hint">转换链接包含输入内容，请仅分享给可信对象。</p>
-            </form>
-          </section>
+          </form>
           <section id="results" class="card results" hidden="hidden">
             <h2>转换链接</h2>
             <div id="result-list" />
