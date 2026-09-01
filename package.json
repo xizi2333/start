@@ -13,6 +13,10 @@
     "test": "vitest run",
     "test:watch": "vitest"
   },
+  "dependencies": {
+    "hono": "^4.10.7",
+    "js-yaml": "^4.1.1"
+  },
   "devDependencies": {
     "typescript": "^5.9.2",
     "vite": "^7.1.5",
