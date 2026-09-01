@@ -38,7 +38,7 @@ const styles = `
   .check { display: flex; align-items: center; gap: 8px; padding: 11px 12px; border: 1px solid #d9e3f2; border-radius: 10px; color: #526887; font-weight: 500; }
   .check input { width: auto; }
   button { border: 0; border-radius: 10px; font: inherit; font-weight: 700; cursor: pointer; }
-  .primary { width: 100%; margin-top: 20px; padding: 13px 16px; background: #3671dc; color: #fff; box-shadow: 0 8px 18px rgba(54, 113, 220, .25); }
+  .primary { width: 100%; margin-top: 0; padding: 13px 16px; background: #3671dc; color: #fff; box-shadow: 0 8px 18px rgba(54, 113, 220, .25); }
   .primary:hover { background: #2d61c1; }
   .hint { margin: 12px 0 0; color: #7b8da9; font-size: 13px; }
   .results { margin-top: 22px; }
@@ -51,11 +51,13 @@ const styles = `
   .stack { display: grid; gap: 16px; }
   .section-heading, .input-heading, .rule-card-head { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
   .section-heading { margin-bottom: 16px; }
+  .section-heading h2 { flex-shrink: 0; white-space: nowrap; }
+  .section-heading select { width: auto; flex: 1; min-width: 0; }
   .input-heading { margin-bottom: 8px; }
   .inline-actions, .button-row, .mode-switch { display: flex; flex-wrap: wrap; gap: 8px; }
   .small-button, .secondary, .mode-button { padding: 8px 11px; border: 1px solid #cbd8ee; border-radius: 9px; background: #f7faff; color: #2e67d1; font-weight: 650; }
   .small-button:hover, .secondary:hover, .mode-button:hover { background: #eaf1ff; }
-  .advanced { overflow: hidden; }
+  .card.advanced { width: 100%; padding: 0; overflow: hidden; }
   .advanced-summary { display: flex; justify-content: space-between; align-items: center; padding: 18px 22px; list-style: none; cursor: pointer; font-size: 18px; font-weight: 750; }
   .advanced-summary::-webkit-details-marker { display: none; }
   .advanced-summary::after { content: "⌄"; color: #6e80a0; font-size: 22px; transition: transform .2s ease; }
@@ -71,6 +73,7 @@ const styles = `
   .mode-button { border-color: transparent; background: transparent; color: #6b7c99; }
   .mode-button.is-active { background: #fff; color: #2e67d1; box-shadow: 0 2px 8px rgba(52, 79, 125, .12); }
   .custom-list { display: grid; gap: 12px; }
+  .custom-rules-section .helper { margin-top: -10px; }
   .custom-rule { padding: 16px; border: 1px solid #d9e3f2; border-radius: 14px; background: #f9fbff; }
   .rule-card-head { padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid #e1e8f4; }
   .rule-card-head strong { color: #304463; }
@@ -89,6 +92,7 @@ const styles = `
   .subconverter-line input { min-width: 0; font-size: 13px; color: #536987; }
   .actions-gap, .gap-top { margin-top: 12px; }
   .form-error { margin: 0; font-size: 13px; }
+  .action-row { display: grid; gap: 10px; margin-top: 20px; }
   [hidden] { display: none !important; }
   .code-area { min-height: 220px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
   @media (max-width: 680px) {
@@ -97,6 +101,7 @@ const styles = `
     .options, .rule-grid, .custom-field-grid, .two-column, .toggle-grid { grid-template-columns: 1fr; }
     .field.full { grid-column: auto; }
     .section-heading, .input-heading { align-items: flex-start; flex-direction: column; }
+    .section-heading select { width: 100%; }
     .subconverter-line { grid-template-columns: 1fr; }
     .result { grid-template-columns: 1fr auto; }
     .result strong { grid-column: 1 / -1; }
@@ -475,7 +480,7 @@ export function ConverterPage({ basePath }) {
           </div>
           <section class="hero">
             <h1>{APP_NAME}</h1>
-            <p class="subtitle">{APP_SUBTITLE}，不保存到服务器，不生成短链接。</p>
+            <p class="subtitle">{APP_SUBTITLE}，不保存到服务器。</p>
           </section>
           <section class="card">
             <form id="converter-form">
@@ -511,7 +516,7 @@ export function ConverterPage({ basePath }) {
                     <p class="helper">选择预设会自动勾选规则；修改单项后将切换为“自定义”。</p>
                   </section>
 
-                  <section class="card">
+                  <section class="card custom-rules-section">
                     <div class="section-heading">
                       <h2>自定义规则</h2>
                       <div class="mode-switch">
@@ -573,8 +578,10 @@ export function ConverterPage({ basePath }) {
                   </section>
                 </div>
               </details>
-              <button class="primary" type="submit">生成转换链接</button>
-              <button id="clear-all" class="secondary" type="button">清除</button>
+              <div class="action-row">
+                <button class="primary" type="submit">生成转换链接</button>
+                <button id="clear-all" class="secondary" type="button">清除</button>
+              </div>
               <p id="form-error" class="form-error" role="alert" hidden="hidden" />
               <p class="hint">转换链接包含输入内容，请仅分享给可信对象。</p>
             </form>
