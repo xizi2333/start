@@ -2,7 +2,6 @@
 /** @jsxImportSource hono/jsx */
 import { APP_NAME, APP_SUBTITLE } from "./constants.js";
 import { createTranslator, resolveLanguage } from "./i18n/index.js";
-import { Footer } from "./components/Footer.jsx";
 import { Form } from "./components/Form.jsx";
 import { Layout } from "./components/Layout.jsx";
 import { Navbar } from "./components/Navbar.jsx";
@@ -31,7 +30,6 @@ export function ConverterPage({ basePath = "/sublink", lang = "zh-CN" }) {
             <Form t={t} lang={currentLang} basePath={basePath} />
           </div>
         </main>
-        <Footer />
       </div>
     </Layout>
   );

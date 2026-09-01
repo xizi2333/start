@@ -3,7 +3,7 @@ import { APP_KEYWORDS } from '../constants.js';
 
 export const Layout = ({ title, description, children }) => html`
   <!DOCTYPE html>
-  <html lang="zh-CN" x-data="appData()">
+  <html lang="zh-CN">
     <head>
       <meta charset="UTF-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -17,7 +17,6 @@ export const Layout = ({ title, description, children }) => html`
       <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.10/dist/cdn.min.js"></script>
       <script>
         tailwind.config = {
-          darkMode: 'class',
           theme: {
             extend: {
               colors: {
@@ -80,21 +79,6 @@ export const Layout = ({ title, description, children }) => html`
         }
         [x-cloak] { display: none !important; }
       </style>
-      <script>
-        function appData() {
-          return {
-            darkMode: localStorage.getItem('theme') === 'dark' || (!localStorage.getItem('theme') && window.matchMedia('(prefers-color-scheme: dark)').matches),
-            toggleDarkMode() {
-              this.darkMode = !this.darkMode;
-              localStorage.setItem('theme', this.darkMode ? 'dark' : 'light');
-              document.documentElement.classList.toggle('dark', this.darkMode);
-            },
-            init() {
-              document.documentElement.classList.toggle('dark', this.darkMode);
-            }
-          };
-        }
-      </script>
     </head>
     <body class="bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 transition-colors duration-300">
       ${children}

@@ -11,6 +11,10 @@ describe("无状态订阅转换", () => {
     const pageHtml = await page.text();
     expect(pageHtml).toContain("订阅转换");
     expect(pageHtml).toContain("自定义规则");
+    expect(pageHtml).toContain("Docs");
+    expect(pageHtml).not.toContain("GitHub");
+    expect(pageHtml).not.toContain("toggleDarkMode");
+    expect(pageHtml).not.toContain("All rights reserved");
     expect(pageHtml).not.toContain("保存配置");
     expect(pageHtml).not.toContain("生成短链接");
     const scripts: string[] = pageHtml.split("<script>").slice(1);
