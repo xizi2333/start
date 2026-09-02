@@ -1059,27 +1059,43 @@ function logout(force = false) {
   fetch('/api/auth/logout', { method: 'POST' }).finally(() => { window.location.href = '/admin'; });
 }
 
+function showInitError(message) {
+  const root = document.getElementById('tree-root');
+  root.innerHTML = '';
+  const box = document.createElement('div');
+  box.style.cssText = 'padding:32px 16px;color:#b91c1c;font-size:13px;text-align:center;line-height:1.7;';
+  box.textContent = message;
+  root.appendChild(box);
+}
+
 window.addEventListener('DOMContentLoaded', async () => {
   applyFontSize();
   try {
     const res = await fetch(`${API_BASE}?action=get_tree`);
-    if (res.ok) {
-      allFileList = await res.json();
-      const tree = buildTree(allFileList);
-      document.getElementById('tree-root').innerHTML = renderTree(tree, 0, null);
-      restoreTreeState();
-
-      // Auto-reopen last file
-      const lastFile = sessionStorage.getItem('treeSel');
-      const lastFolder = sessionStorage.getItem('treeFolder') || '';
-      if (lastFile && !lastFile.endsWith('/')) {
-        const el = document.querySelector(`.file-item[data-path="${CSS.escape(lastFile)}"]`);
-        if (el) el.click();
-      }
-    } else {
-      window.location.href = '/admin';
+    if (res.status === 401) {
+      window.location.replace('/admin');
+      return;
     }
-  } catch (e) { window.location.href = '/admin'; }
+    if (!res.ok) {
+      showInitError(`文件列表加载失败（HTTP ${res.status}）。`);
+      return;
+    }
+    allFileList = await res.json();
+    if (!Array.isArray(allFileList)) throw new Error('服务器返回格式无效');
+    const tree = buildTree(allFileList);
+    document.getElementById('tree-root').innerHTML = renderTree(tree, 0, null);
+    restoreTreeState();
+
+    // Auto-reopen last file
+    const lastFile = sessionStorage.getItem('treeSel');
+    if (lastFile && !lastFile.endsWith('/')) {
+      const el = document.querySelector(`.file-item[data-path="${CSS.escape(lastFile)}"]`);
+      if (el) el.click();
+    }
+  } catch (e) {
+    console.error('load textdisk tree failed', e);
+    showInitError('文件列表加载失败，请检查部署版本和数据库后刷新。');
+  }
 });
 
 document.addEventListener('keydown', e => {
