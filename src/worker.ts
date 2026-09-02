@@ -2,6 +2,7 @@ import { clearLoginAttempts, createSession, hasActiveSession, loginRateLimited, 
 import { loadReminderSettings, reminderStorageMissing, saveReminderAdminEmail, sendScheduledReminderEmail, validReminderEmail } from "./email-reminders";
 import { isOverdue, nextReminderAfterCheckIn } from "./reminders";
 import { loadSubscriptions, subscriptionReminderDate, subscriptionStorageMissing } from "./subscription-reminders";
+import { textdiskAdmin, textdiskShare } from "./textdisk";
 import type { Category, Entry, NavigationPayload, Reminder, ReminderMode, Subcategory, SubscriptionListPayload, Visibility } from "./shared";
 // @ts-ignore Hono JSX is bundled by Wrangler and is intentionally outside the TypeScript app types.
 import { createConverterApp } from "./sublink/app/createApp.jsx";
@@ -389,6 +390,8 @@ async function api(request: Request, env: Env, path: string): Promise<Response> 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === "/admin/textdisk" || url.pathname === "/admin/textdisk/" || url.pathname === "/admin/textdisk/index.html") return textdiskAdmin(request, env);
+    if (url.pathname === "/textdisk" || url.pathname.startsWith("/textdisk/")) return textdiskShare(request, env);
     if (url.pathname === "/sublink" || url.pathname.startsWith("/sublink/")) return converterApp.fetch(request, env, ctx);
     if (url.pathname.startsWith("/api/")) return api(request, env, url.pathname);
     return env.ASSETS.fetch(request);
