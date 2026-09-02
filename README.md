@@ -1,180 +1,154 @@
 # 个人导航
 
-一个基于 Cloudflare Workers、D1 和 Vite 的个人导航站。支持公开浏览、管理员管理、站内搜索、分类管理、签到提醒、订阅到期提醒，以及通过 Resend 发送每日邮件提醒。
+一个部署在 Cloudflare Workers 上的个人工具站。导航、管理员管理、签到提醒、订阅到期提醒、订阅转换和文本云盘共用一个 Worker；需要持久化的功能使用同一个 D1 数据库，但按功能使用不同的数据表。
 
-## 功能概览
+## 功能
 
-- 公开导航页：访客只能看到公开分类和公开站点。
-- 管理员页面：管理分类、子分类和站点，可新增、编辑、删除和调整顺序。
-- 可见性控制：分类和站点都可以设置为公开或私密。
-- 站点信息：支持站点名称、网址、备注、图标 URL、Emoji 或根据网址自动获取图标。
-- 搜索引擎切换：`站内`、`谷歌`、`百度`、`必应`。
-- 站内搜索：输入时即时显示结果，也可以按回车搜索。
-- 签到提醒：支持按天或按小时设置签到周期，并显示待签到和逾期项目。
-- 邮件提醒：每天北京时间 `20:00` 检查逾期项目，有逾期项目时通过 Resend 发送一封汇总邮件。
-- 订阅到期提醒：以订阅到期日期为基础，提前指定天数发送一次提醒，并合并到同一封 Resend 邮件。
+- 公开导航：分类、子分类和站点支持公开/私密控制。
+- 管理页面：维护分类、子分类、站点顺序、图标、备注和可见性。
+- 搜索：站内搜索，以及 Google、百度、必应外部搜索。
+- 签到提醒：支持按北京时间自然日或按累计小时设置周期。
+- 邮件提醒：由 Cron 每天检查，通过 Resend 发送签到和订阅到期汇总邮件。
+- 订阅提醒：维护少量会员、域名或服务的到期日期；`0` 表示到期当天提醒。
+- 订阅转换：集成到 `/sublink/`，不保存输入内容、不使用 KV、不生成短链接。
+- 文本云盘：提供轻量的文本文件管理与分享能力，复用管理员 Session，数据存储在 D1 的 `textdisk_files` 表中。
 
-## 访问方式
+## 页面和接口
 
-- 公开页面：`/`
-- 管理员页面：`/admin`
+| 地址 | 认证 | 用途 |
+| --- | --- | --- |
+| `/` | 无 | 公开导航页 |
+| `/admin` | 管理员密码 | 导航管理、签到提醒、订阅提醒和提醒邮箱 |
+| `/sublink/` | 无 | 订阅转换页面 |
+| `/sublink/singbox?config=...` | 无 | 输出 Sing-Box JSON |
+| `/sublink/clash?config=...` | 无 | 输出 Clash YAML |
+| `/sublink/surge?config=...` | 无 | 输出 Surge 配置 |
+| `/sublink/xray?config=...` | 无 | 输出 Base64 编码的 Xray 节点内容 |
+| `/sublink/subconverter?...` | 无 | 输出 Subconverter 配置文本 |
+| `/admin/textdisk/` | 管理员 Session | 文本文件管理和编辑 |
+| `/textdisk/<Token>/<路径>/<文件名>` | Token | 公开读取已分享的文本文件 |
 
-管理员登录后，右上角可以使用以下操作：
+`/admin/textdisk/` 直接访问时，如果当前没有 Session，会跳转到 `/admin` 登录；登录成功后返回文本云盘页面。导航管理和文本云盘使用同一套管理员密码和 Session。
 
-- `查看公开页`：打开访客看到的页面。
-- `管理` / `完成管理`：显示或隐藏管理操作。
-- `提醒邮箱`：设置或更换唯一的管理员收件邮箱。
-- `待签到`：查看需要签到和已经逾期的项目。
-- `退出`：退出当前管理员会话。
+订阅转换页面和接口是无状态的：配置只在当前请求中处理，不写入 D1，也不绑定 `SUBLINK_KV`。自定义路由规则只随转换请求提交，不保存到服务器。
 
-## 搜索规则
+## 管理员认证
 
-### 站内搜索
+- 管理员只有密码登录，没有公开注册和用户管理功能。
+- Session 保存于 D1，Cookie 使用 `HttpOnly` 和 `SameSite=Lax`；生产环境使用 `Secure`。
+- Session 有效期为 7 天。
+- 同一来源在 15 分钟内最多允许 5 次失败登录尝试。
+- 管理员修改、删除、排序和签到操作要求同源请求。
 
-站内搜索会对以下内容进行不区分大小写的包含匹配：
+必须配置以下 Worker Secrets：
 
-- 站点名称
-- 实际网址
-- 公开备注
-- 分类名称
-- 子分类名称
+| 名称 | 必需 | 用途 |
+| --- | --- | --- |
+| `ADMIN_PASSWORD` | 是 | 管理员登录密码 |
+| `SESSION_TOKEN_PEPPER` | 是 | Session 和登录限制记录的哈希辅助值 |
+| `RESEND_API_KEY` | 邮件提醒需要 | Resend API 密钥 |
+| `RESEND_FROM_EMAIL` | 邮件提醒需要 | 已验证域名下的发件地址 |
 
-输入时会在搜索框下方即时显示匹配结果，不需要先按回车。按回车后，站内搜索框会继续保持焦点，方便直接修改关键词再次搜索。
-
-站内搜索不会匹配私密备注。访客只能搜索公开分类和公开站点；管理员登录后可以搜索公开和私密的导航内容。
-
-### 外部搜索
-
-选择 `谷歌`、`百度` 或 `必应` 后，按回车或点击搜索会在新标签页打开对应搜索引擎。
+不要把真实密码、API key、pepper 或 `.dev.vars` 提交到 GitHub。
 
 ## 签到和邮件提醒
 
-### 网页端提醒
+### 网页签到
 
-每个站点可以设置签到周期和提醒方式。签到后会记录最近一次签到时间，并根据周期计算下一次签到时间。逾期项目会在网页端的待签到区域继续显示，直到完成签到。
+添加站点时可以设置提醒方式：
 
-### Resend 邮件提醒
+- `天`：按北京时间自然日计算，完成签到后在目标日期的北京时间 `00:00` 进入提醒周期。
+- `小时`：从完成签到的时间开始累计小时数。
 
-邮件提醒由 Cloudflare Worker 的 Cron Trigger 触发：
+待签到项目会显示在管理员页面的提醒中心中，完成签到后重新计算下一次提醒时间。
 
-- 配置中的 Cron 表达式是 `0 12 * * *`。
-- Cloudflare Cron 使用 UTC，该时间对应北京时间每天 `20:00`。
-- 当天没有签到逾期项目或订阅到期提醒时，不发送邮件。
-- 当天有签到逾期项目或订阅到期提醒时，发送一封汇总邮件。
-- 昨天及更早仍未完成的项目，会继续出现在后续邮件中。
-- 完成签到后，该项目会从后续提醒中消失。
-- 邮件包含签到站点名称/网址，以及订阅名称和到期日期。
-- 收件人是管理页面中保存的唯一管理员邮箱。
-- 管理员邮箱可以在管理页面右上角的 `提醒邮箱` 中更换。
-- 邮件查询包含私密站点，因为邮件只发送到管理员邮箱；请妥善保护该邮箱。
+### Resend 邮件
 
-邮件功能需要同时满足以下条件：
+Worker 的 Cron 配置为 `0 12 * * *`。Cloudflare Cron 使用 UTC，对应北京时间每天 `20:00`。
 
-1. D1 已应用邮件提醒相关迁移。
-2. Cloudflare Worker 已配置 `RESEND_API_KEY`。
-3. Cloudflare Worker 已配置 `RESEND_FROM_EMAIL`。
-4. Resend 中的发件域名已验证并启用发送。
-5. 管理页面已保存管理员邮箱。
-6. 当前确实存在签到逾期项目或订阅到期提醒。
-7. Worker 的 Cron Trigger 已部署并正常运行。
+- 当天没有待签到或订阅到期提醒时，不发送邮件。
+- 有任一类提醒时，只发送一封汇总邮件。
+- 邮件收件人是在管理员页面的“提醒邮箱”中保存的唯一邮箱。
+- 邮件发送记录按北京时间日期去重，避免同一天重复发送。
 
-### 订阅到期提醒（MVP）
+启用邮件提醒需要：
 
-订阅提醒和导航站点的签到提醒共用同一个每日 Cron、管理员邮箱和 Resend 配置。当前 MVP 在管理员页面提供基础的新增、编辑、启用/停用和删除功能，相关接口复用现有管理员会话保护，适合订阅数量较少的个人使用。
+1. 应用 `0007_email_reminders.sql` 和后续迁移。
+2. 配置 `RESEND_API_KEY` 和 `RESEND_FROM_EMAIL`。
+3. 在 Resend 验证发件域名。
+4. 在管理员页面保存收件邮箱。
+5. 部署包含 Cron 配置的 Worker。
 
-- `expires_on` 使用北京时间日期格式 `YYYY-MM-DD`。
-- `remind_before_days` 为 `7` 表示提前 7 天，`0` 表示到期当天。
-- 每个订阅针对同一个到期日期只发送一次；如果错过提醒日，会在之后的下一次检查中补发一次。
-- 修改到期日期后，会自动形成新一轮提醒。
-- `url` 和 `note` 均为可选字段。
+Resend 发件域名的 DNS 记录按 Resend 控制台说明添加到 Cloudflare；只需要发送邮件，不需要启用 Receiving。
 
-示例 SQL（请在目标 D1 数据库中执行，不要把真实敏感信息写入代码）：
+## 订阅到期提醒
 
-```sql
-INSERT INTO subscriptions
-  (name, expires_on, remind_before_days, url, note, is_active, created_at, updated_at)
-VALUES
-  ('示例会员', '2026-12-31', 7, 'https://example.com/account', '到期后手动续费', 1,
-   CAST(strftime('%s', 'now') AS INTEGER) * 1000,
-   CAST(strftime('%s', 'now') AS INTEGER) * 1000);
-```
+订阅提醒提供面向个人使用的基础管理功能，适用于少量订阅记录：
 
-修改日期或停用订阅：
+- 在管理员页面新增、编辑、启用、停用或删除订阅。
+- 到期日期格式为 `YYYY-MM-DD`。
+- `提前提醒天数 = 7` 表示提前 7 天，`0` 表示到期当天提醒。
+- 同一个订阅的同一个到期日期只发送一次提醒。
+- 修改到期日期后会形成新一轮提醒。
+- 管理链接和备注都是可选的。
+- 当前不包含自动续订、支付记录、批量导入或到期后的重复提醒策略。
 
-```sql
-UPDATE subscriptions
-SET expires_on = '2027-12-31', last_notified_expiry_on = NULL,
-    updated_at = CAST(strftime('%s', 'now') AS INTEGER) * 1000
-WHERE id = 1;
+## 文本云盘
 
-UPDATE subscriptions SET is_active = 0 WHERE id = 1;
-```
+文本云盘用于管理和分享小型文本资料，页面地址为 `/admin/textdisk/`。服务使用导航项目已有的管理员认证，不需要额外密码或独立账号体系。
 
-## Resend 配置
+- 文件和文件夹保存在同一个 D1 中的 `textdisk_files` 表，和导航、提醒、订阅使用不同的数据表。
+- 管理端支持新建、编辑、保存、重命名、移动和删除文件或文件夹。
+- 文本内容单文件上限约为 `2,000,000` 个字符。
+- 文本文件可以生成 Token 分享链接；分享接口仅允许读取对应文件内容。
+- Token 是文件访问凭据，分享链接不应授予不必要的访问范围。
+- 文本云盘不使用 KV，也不需要单独部署 Pages 前端。
 
-当前项目使用的发件域名可以是单独的子域名，例如：
+文本云盘管理页面由当前 Worker 的 Workers Assets 提供，公开分享内容由 Worker 路由直接读取。
+
+## 订阅转换
+
+订阅转换页面位于 `/sublink/`，前端和接口都由当前 Worker 提供。服务不提供服务器配置持久化、KV 或短链接功能。
+
+支持的主要输出接口：
 
 ```text
-notify.xizi.cc.cd
+/sublink/singbox?config=<订阅内容或链接>
+/sublink/clash?config=<订阅内容或链接>
+/sublink/surge?config=<订阅内容或链接>
+/sublink/xray?config=<订阅内容或链接>
+/sublink/subconverter?selectedRules=balanced
 ```
 
-发件地址示例：
+转换输入通过 URL 查询参数提交，单次配置输入上限为 `32,000` 个字符。输入为远程订阅链接时，Worker 会在请求过程中拉取内容；请注意 URL 查询参数可能被浏览器、代理或日志系统记录，不要提交不适合公开处理的敏感链接。
 
-```text
-reminders@notify.xizi.cc.cd
-```
+## 数据库和迁移
 
-在 Resend 中验证域名时，将 Resend 提供的 DNS 记录添加到 Cloudflare：
+项目使用 Cloudflare D1，绑定名称为 `DB`，当前配置的数据库名称为 `start`。迁移文件位于 `migrations/`，按顺序包括：
 
-- DKIM：按 Resend 页面提供的 TXT 记录添加。
-- SPF：按 Resend 页面提供的 CNAME 记录添加。
-- DMARC：可选，建议从 `p=none` 开始观察投递情况。
-- Resend 的发送相关 DNS 记录在 Cloudflare 中使用 `DNS Only`，不要开启代理。
-- 本项目只需要发送邮件，不需要开启 Resend Receiving。
+| 迁移 | 内容 |
+| --- | --- |
+| `0001_initial.sql` | 初始导航数据表和登录限制表 |
+| `0002_admin_secret_sessions.sql` | 管理员 Session 表 |
+| `0003_subcategories.sql` | 子分类 |
+| `0004_private_notes.sql` | 私密备注 |
+| `0005_reminder_modes.sql` | 签到提醒模式 |
+| `0006_convert_elapsed_reminders_to_hours.sql` | 转换旧的累计提醒数据 |
+| `0007_email_reminders.sql` | 管理员邮箱和邮件发送记录 |
+| `0008_subscriptions.sql` | 订阅到期提醒 |
+| `0009_textdisk.sql` | 文本云盘文件表 |
 
-在 Cloudflare Worker 中配置以下变量：
+功能共用一个 D1，但数据表按用途分开：导航使用 `categories`、`subcategories`、`entries`；认证使用 `admin_sessions` 和 `login_attempts`；邮件使用 `reminder_settings` 和 `reminder_email_deliveries`；订阅使用 `subscriptions`；文本云盘使用 `textdisk_files`。
 
-| 变量 | 类型 | 用途 |
-| --- | --- | --- |
-| `ADMIN_PASSWORD` | Secret | 管理员登录密码 |
-| `SESSION_TOKEN_PEPPER` | Secret | 会话令牌加密辅助值 |
-| `RESEND_API_KEY` | Secret | Resend API 密钥 |
-| `RESEND_FROM_EMAIL` | Secret 或变量 | 已验证域名下的发件地址 |
-
-示例：
-
-```text
-RESEND_FROM_EMAIL=reminders@notify.xizi.cc.cd
-```
-
-不要把真实的 `RESEND_API_KEY`、管理员密码、会话 pepper 或本地 `.dev.vars` 上传到 GitHub。
-
-参考文档：[Resend Domains](https://resend.com/docs/dashboard/domains/introduction)、[Resend Send Email API](https://resend.com/docs/api-reference/emails/send-email)。
-
-## 数据库
-
-项目使用 Cloudflare D1，数据库名称为 `start`。迁移文件位于 `migrations/`，当前包括：
-
-- `0001_initial.sql`：初始导航数据表。
-- `0002_admin_secret_sessions.sql`：管理员会话相关表。
-- `0003_subcategories.sql`：子分类。
-- `0004_private_notes.sql`：私密备注。
-- `0005_reminder_modes.sql`：提醒模式。
-- `0006_convert_elapsed_reminders_to_hours.sql`：转换旧的逾时提醒数据。
-- `0007_email_reminders.sql`：管理员邮箱和邮件发送记录。
-- `0008_subscriptions.sql`：订阅到期提醒。
-
-已经应用到远程数据库的迁移不要修改或删除。后续数据库结构变化应新增更大的编号，例如 `0008_*.sql`。
-
-邮件提醒迁移会创建：
-
-- `reminder_settings`：保存唯一的管理员收件邮箱。
-- `reminder_email_deliveries`：记录每天是否已经发送过汇总邮件，避免同一天重复发送。
-- `subscriptions`：保存订阅到期日期和提醒状态。
+部署时应按迁移编号顺序将目标 D1 更新到当前版本；后续数据库结构变化使用新的迁移文件。
 
 ## 本地开发
 
-要求 Node.js `>=20`。
+要求：
+
+- Node.js `>=20`
+- 已安装依赖的 npm 项目
+- 本地运行 Worker 时需要 Wrangler
 
 在 Windows PowerShell 中执行：
 
@@ -184,50 +158,48 @@ node .\node_modules\wrangler\bin\wrangler.js d1 migrations apply start --local
 npm.cmd run dev:worker
 ```
 
+`npm.cmd run dev:worker` 会先构建前端，再启动 Wrangler 本地 Worker。只运行 `npm.cmd run dev` 只会启动 Vite 前端开发服务，不包含完整的 Worker API 和 D1 行为。
+
+本地 Worker 可通过项目根目录的 `.dev.vars` 读取以下环境变量：
+
+```text
+ADMIN_PASSWORD=本地运行所需的管理员密码
+SESSION_TOKEN_PEPPER=本地运行所需的随机字符串
+RESEND_API_KEY=邮件提醒所需的 API key
+RESEND_FROM_EMAIL=已验证域名下的发件地址
+```
+
 常用命令：
 
 ```powershell
-npm.cmd run dev       # 仅启动 Vite 前端开发服务
-npm.cmd run dev:worker # 构建后启动 Wrangler Worker 本地服务
-npm.cmd run build     # TypeScript 检查并构建前端
-npm.cmd test          # 运行测试
+npm.cmd run build       # TypeScript 检查并构建到 dist/
+npm.cmd run test        # 运行 Vitest 全量测试
+npm.cmd run test:watch  # 监听模式运行测试
+npm.cmd run dev         # 仅启动 Vite
+npm.cmd run dev:worker  # 启动完整本地 Worker
 ```
 
-本地需要测试管理员登录或 Resend 时，可以自行创建 `.dev.vars`，内容只保存在本机，不要提交。例如：
-
-```text
-ADMIN_PASSWORD=替换为本地测试密码
-SESSION_TOKEN_PEPPER=替换为本地测试用随机字符串
-RESEND_API_KEY=替换为测试用 API key
-RESEND_FROM_EMAIL=reminders@notify.xizi.cc.cd
-```
-
-本仓库当前没有提交 `.dev.vars.example`，因此不要把真实配置误认为模板文件。
+本地 D1 与远程 D1 相互独立。
 
 ## 部署到 Cloudflare
 
-### 首次准备
-
-在项目目录执行：
+### 1. 登录并安装依赖
 
 ```powershell
 npm.cmd ci
 node .\node_modules\wrangler\bin\wrangler.js login
-npm.cmd run build
 ```
 
-确认远程 D1 迁移状态：
+### 2. 检查并应用远程迁移
 
 ```powershell
 node .\node_modules\wrangler\bin\wrangler.js d1 migrations list start --remote
 node .\node_modules\wrangler\bin\wrangler.js d1 migrations apply start --remote
 ```
 
-如果输出 `No migrations to apply!`，表示当前迁移已经应用。也可以在 Cloudflare Dashboard 的 D1 数据库 `start` 中打开 Console 检查表结构。
+目标 D1 应包含 `migrations/` 中的全部迁移，当前版本要求包含 `0009_textdisk.sql`。
 
-### 配置 Worker Secrets
-
-使用 Cloudflare Dashboard 或 Wrangler 配置以下 Secret。真实值不要写进 README、源码或 Git：
+### 3. 配置 Secrets
 
 ```powershell
 node .\node_modules\wrangler\bin\wrangler.js secret put ADMIN_PASSWORD
@@ -236,83 +208,76 @@ node .\node_modules\wrangler\bin\wrangler.js secret put RESEND_API_KEY
 node .\node_modules\wrangler\bin\wrangler.js secret put RESEND_FROM_EMAIL
 ```
 
-如果 `RESEND_FROM_EMAIL` 已作为普通变量配置，则不需要重复配置为 Secret，但必须保证 Worker 运行时可以读取到它。
+如果 `RESEND_FROM_EMAIL` 已在 Cloudflare Worker Variables 中配置，可以不重复配置为 Secret。邮件提醒未启用时，可省略 `RESEND_API_KEY` 和 `RESEND_FROM_EMAIL`。
 
-### 部署代码
-
-手动部署：
+### 4. 构建并部署
 
 ```powershell
 npm.cmd run build
 node .\node_modules\wrangler\bin\wrangler.js deploy
 ```
 
-本项目的 `wrangler.jsonc` 已配置：
+`wrangler.jsonc` 当前配置了：
 
 - Worker 名称：`start`
 - Worker 入口：`src/worker.ts`
 - 静态资源目录：`dist`
+- 静态资源绑定：`ASSETS`
 - D1 绑定：`DB`
-- 自定义域名：`abc.xizi.cc.cd`
 - Cron：`0 12 * * *`
+- 订阅转换、文本云盘和 API 路径优先交由 Worker 处理
 
-如果 Cloudflare Workers Builds 已连接 GitHub，应将生产分支设置为 `main`。推送到 `main` 后由 Cloudflare 构建和部署；数据库迁移仍建议单独执行并检查结果。
+如果使用 Cloudflare Workers Builds，可以让生产分支构建并部署；数据库迁移仍应单独执行并检查结果。
 
-## 部署后的检查
+## 部署验证
 
-1. 打开 `/`，确认访客只能看到公开内容。
-2. 打开 `/admin`，确认可以登录并看到管理操作。
-3. 在右上角打开 `提醒邮箱`，确认邮箱可以保存和更换。
-4. 在管理员页面打开 `订阅`，确认可以新增、编辑和停用订阅。
-5. 检查 Cloudflare D1 中存在 `reminder_settings`、`reminder_email_deliveries` 和 `subscriptions`。
-6. 检查 Cloudflare Worker 的 Triggers 中存在 `0 12 * * *`。
-7. 准备一个测试用逾期站点或订阅，等待 Cron 或使用受控的测试方式验证邮件。
-8. 在 Resend 的发送日志中确认邮件状态。
+1. 打开 `/`，确认公开页面只显示公开分类和站点。
+2. 打开 `/admin`，确认密码登录和导航管理正常。
+3. 打开提醒中心，确认签到提醒、订阅提醒和提醒邮箱状态正常。
+4. 直接打开 `/admin/textdisk/`，确认未登录时跳转 `/admin`，登录后返回文本云盘。
+5. 新建一个文本文件并保存，确认 D1 中 `textdisk_files` 有对应记录。
+6. 打开 `/sublink/`，确认转换页面可以加载，并验证转换接口可正常响应。
+7. 在 Cloudflare Triggers 中确认 Cron 为 `0 12 * * *`。
+8. 邮件功能启用后，在 Resend 中查看发送状态。
 
-没有逾期项目时不会发送测试邮件；保存邮箱本身也不会立即发送邮件。
+## 故障排查
 
-## 回退和恢复
+### 文本云盘无法加载文件列表
 
-### 代码回退
+确认远程 D1 已应用 `0009_textdisk.sql`，并重新部署包含当前 Worker 路由和 `public/admin/textdisk/index.html` 的版本。文本云盘不是独立 Pages 项目，不需要另外部署前端。
 
-本项目不要求新建分支。上传到 GitHub 前，先确认改动内容；上传后可以通过 GitHub 的提交历史或 Cloudflare Workers 的部署版本回到上一版代码。
+### 没有收到邮件
 
-回退代码不会自动回退 D1 结构。已经应用的迁移不要直接删除或改写；如需恢复数据库数据，应先使用 Cloudflare Dashboard 提供的数据恢复能力或备份，再进行单独处理。
+依次检查：
 
-### 上传前建议
-
-```powershell
-git status
-git diff -- README.md
-npm.cmd run build
-npm.cmd test
-```
-
-确认无误后再提交和推送。当前 README 更新只修改本地文件，不会自动执行 `git commit` 或 `git push`。
+1. `reminder_settings` 中已经保存收件邮箱。
+2. `RESEND_API_KEY` 和 `RESEND_FROM_EMAIL` 已配置。
+3. Resend 发件域名已经验证。
+4. 当前存在签到逾期项目或到期订阅。
+5. Cron 已部署并执行到当天的北京时间 `20:00`。
+6. `reminder_email_deliveries` 没有记录当天已发送的邮件。
 
 ## 目录说明
 
 | 路径 | 作用 |
 | --- | --- |
-| `src/client.ts` | 前端页面、搜索、管理员界面和交互逻辑 |
-| `src/styles.css` | 页面样式和响应式布局 |
-| `src/worker.ts` | Worker 路由、API 和 Cron 入口 |
-| `src/auth.ts` | 管理员认证和会话逻辑 |
-| `src/reminders.ts` | 网页签到提醒逻辑 |
-| `src/subscription-reminders.ts` | 订阅到期日期计算和 D1 查询 |
-| `src/email-reminders.ts` | Resend 邮件提醒逻辑 |
-| `src/shared.ts` | 前后端共享类型和常量 |
+| `src/worker.ts` | Worker 路由、导航 API、认证 API 和 Cron 入口 |
+| `src/client.ts` | 导航公开页、管理页及交互逻辑 |
+| `src/styles.css` | 导航页面样式 |
+| `src/auth.ts` | 管理员密码和 Session |
+| `src/reminders.ts` | 签到提醒时间计算 |
+| `src/email-reminders.ts` | Resend 邮件提醒 |
+| `src/subscription-reminders.ts` | 订阅到期日期和提醒查询 |
+| `src/textdisk.ts` | 文本云盘 D1 操作和分享接口 |
+| `src/sublink/` | 集成的订阅转换页面、解析器和输出构建器 |
+| `index.html` | Vite 导航页入口 |
+| `public/admin/textdisk/index.html` | 实际部署的文本云盘前端 |
+| `public/navigation-icon.svg` | 导航页和文本云盘使用的品牌图标 |
 | `migrations/` | D1 数据库迁移 |
-| `tests/` | 自动化测试 |
-| `wrangler.jsonc` | Cloudflare Worker、D1、静态资源和 Cron 配置 |
-| `package.json` | npm scripts 和依赖 |
+| `tests/` | Vitest 自动化测试 |
+| `vite.config.ts` | Vite 构建配置 |
+| `wrangler.jsonc` | Worker、Assets、D1 和 Cron 配置 |
 
-## 已知限制
+## 第三方代码说明
 
-- 邮件提醒依赖 Cloudflare Cron、D1 和 Resend 三部分同时正常工作。
-- 邮件使用北京时间日期去重，每个北京时间日期最多发送一封汇总邮件。
-- 邮件提醒只在检查时发送，不会因为刚保存管理员邮箱就立即发送。
-- 订阅提醒管理界面只覆盖少量记录的基础维护；批量导入等操作仍可通过 D1 Console 或 Wrangler SQL 完成。
-- 订阅提醒每个到期日期只发送一次，不包含过期后重复提醒、自动续订或支付记录。
-- 站内搜索只匹配站点名称、网址、公开备注、分类和子分类，不匹配私密备注。
-- 当前项目没有单独提交自动化 GitHub Actions 工作流；如果未使用 Cloudflare Workers Builds，需要手动运行 Wrangler 部署命令。
+`src/sublink/` 中保留了原项目的 `LICENSE` 文件。重新分发该模块或其衍生成果时，请一并保留原许可证和版权声明；第三方字体、图标、规则数据和依赖也应遵循各自的许可条款。
