@@ -565,7 +565,8 @@ function renderLogin() {
     }
     try {
       await api("/api/auth/login", { method: "POST", body: JSON.stringify({ password: form.get("password") }) });
-      window.location.replace("/admin");
+      const next = new URLSearchParams(location.search).get("next");
+      window.location.replace(next === "/admin/textdisk/" ? next : "/admin");
     } catch (caught) {
       notice(messageOf(caught), "error");
       if (submitButton) {

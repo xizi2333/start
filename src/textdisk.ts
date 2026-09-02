@@ -238,7 +238,11 @@ export async function textdiskAdmin(request: Request, env: TextdiskEnv): Promise
   const url = new URL(request.url);
   const isApiRequest = request.method !== "GET" || url.searchParams.has("action") || url.searchParams.has("file") || request.headers.has("X-File-Name");
   if (!isApiRequest) {
-    if (!(await hasActiveSession(request, env))) return Response.redirect(new URL("/admin", request.url), 302);
+    if (!(await hasActiveSession(request, env))) {
+      const loginUrl = new URL("/admin", request.url);
+      loginUrl.searchParams.set("next", "/admin/textdisk/");
+      return Response.redirect(loginUrl, 302);
+    }
     return env.ASSETS.fetch(new Request(new URL(ADMIN_PAGE, request.url), { headers: { accept: "text/html" } }));
   }
   return adminApi(request, env, url);

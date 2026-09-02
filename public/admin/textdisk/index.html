@@ -1073,7 +1073,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   try {
     const res = await fetch(`${API_BASE}?action=get_tree`);
     if (res.status === 401) {
-      window.location.replace('/admin');
+      window.location.replace('/admin?next=%2Fadmin%2Ftextdisk%2F');
       return;
     }
     if (!res.ok) {

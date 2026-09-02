@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { DAY_MS, isOverdue, nextReminderAfterCheckIn } from "../src/reminders";
+import { DAY_MS, HOUR_MS, isOverdue, nextReminderAfterCheckIn } from "../src/reminders";
 
 describe("签到提醒", () => {
-  it("根据签到间隔计算下次提醒", () => {
-    expect(nextReminderAfterCheckIn(1_000, 7)).toBe(1_000 + 7 * DAY_MS);
+  it("按模式计算下次提醒", () => {
+    const beijingNoon = Date.UTC(2026, 0, 1, 4);
+    expect(nextReminderAfterCheckIn(beijingNoon, 7, "calendar")).toBe(Date.UTC(2026, 0, 7, 16));
+    expect(nextReminderAfterCheckIn(1_000, 7, "elapsed")).toBe(1_000 + 7 * HOUR_MS);
     expect(nextReminderAfterCheckIn(1_000, null)).toBeNull();
   });
 

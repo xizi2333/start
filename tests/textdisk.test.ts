@@ -36,6 +36,6 @@ describe("文本云盘", () => {
   it("管理页面没有 Session 时跳回导航管理页", async () => {
     const response = await textdiskAdmin(new Request("https://nav.example/admin/textdisk/"), envFor(null));
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe("https://nav.example/admin");
+    expect(response.headers.get("location")).toBe("https://nav.example/admin?next=%2Fadmin%2Ftextdisk%2F");
   });
 });
