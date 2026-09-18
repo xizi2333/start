@@ -263,6 +263,30 @@ async function saveOrder(env: Env, table: "categories" | "entries", ids: number[
   return json({ ok: true });
 }
 
+export async function batchEntries(env: Env, payload: Record<string, unknown>): Promise<Response> {
+  const ids = orderedIds(payload.ids);
+  if (!ids?.length || ids.length > 50) return error("每次请选择 1 至 50 个不同站点。", 400);
+  const placeholders = ids.map(() => "?").join(",");
+  const existing = await env.DB.prepare(`SELECT id FROM entries WHERE id IN (${placeholders})`).bind(...ids).all<DbRow>();
+  if (existing.results.length !== ids.length) return error("部分站点已不存在，请刷新后重试。", 409);
+  const now = Date.now();
+  if (payload.action === "visibility") {
+    const value = visibility(payload.visibility);
+    if (!value) return error("可见性无效。", 400);
+    await env.DB.batch(ids.map((id) => env.DB.prepare("UPDATE entries SET visibility = ?, updated_at = ? WHERE id = ?").bind(value, now, id)));
+  } else if (payload.action === "move") {
+    const categoryId = integer(payload.categoryId, 1, Number.MAX_SAFE_INTEGER);
+    if (!categoryId || !await env.DB.prepare("SELECT id FROM categories WHERE id = ?").bind(categoryId).first()) return error("目标分类不存在。", 400);
+    const subcategory = payload.subcategory === null || payload.subcategory === "" ? null : text(payload.subcategory, 80);
+    if (payload.subcategory !== null && payload.subcategory !== "" && !subcategory) return error("子分类无效。", 400);
+    if (subcategory && !await env.DB.prepare("SELECT id FROM subcategories WHERE category_id = ? AND name = ?").bind(categoryId, subcategory).first()) return error("子分类不属于目标分类。", 400);
+    const row = await env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) AS max FROM entries WHERE category_id = ?").bind(categoryId).first<DbRow>();
+    await env.DB.batch(ids.map((id, index) => env.DB.prepare("UPDATE entries SET category_id = ?, subcategory = ?, sort_order = ?, updated_at = ? WHERE id = ?")
+      .bind(categoryId, subcategory, Number(row?.max ?? 0) + index + 1, now, id)));
+  } else return error("批量操作无效。", 400);
+  return json({ ok: true, count: ids.length });
+}
+
 async function updateReminderSettings(env: Env, payload: Record<string, unknown>): Promise<Response> {
   const adminEmail = validReminderEmail(payload.adminEmail);
   if (!adminEmail) return error("请输入有效的管理员邮箱。", 400);
@@ -280,6 +304,7 @@ async function adminApi(request: Request, env: Env, path: string): Promise<Respo
   if (request.method !== "GET") { const originError = assertSameOrigin(request); if (originError) return originError; }
   if (path === "/api/admin/me" && request.method === "GET") return json({ email: user.username });
   if (path === "/api/admin/navigation" && request.method === "GET") return json(await allNavigation(env, false));
+  if (path === "/api/admin/entries/batch" && request.method === "POST") return batchEntries(env, (await body(request)) ?? {});
   if (path === "/api/admin/reminders" && request.method === "GET") {
     const now = Date.now();
     const result = await env.DB.prepare("SELECT e.id, e.category_id, e.subcategory, e.title, e.url, e.icon, e.note, e.visibility, e.sort_order, e.reminder_interval_days, e.reminder_mode, e.next_reminder_at, e.last_checked_at, c.name AS category_name FROM entries e JOIN categories c ON c.id = e.category_id WHERE e.next_reminder_at IS NOT NULL AND e.next_reminder_at <= ? ORDER BY e.next_reminder_at, e.id").bind(now).all<DbRow>();

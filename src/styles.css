@@ -7,6 +7,14 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
+.batch-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0; }
+.entry-selection { display: inline-flex; gap: 5px; align-items: center; font-size: 12px; cursor: pointer; }
+.entry-selection input { width: 18px; min-height: 18px; height: 18px; padding: 0; accent-color: #3269d5; }
+.batch-preview { max-height: 150px; overflow: auto; margin: 0; padding-left: 22px; line-height: 1.8; }
+.duplicate-hint:not(:empty) { padding: 12px; border: 1px solid #eadbb8; border-radius: 10px; background: #fffaf0; color: #84672c; font-size: 13px; overflow-wrap: anywhere; }
+.duplicate-hint ul { margin: 8px 0 0; padding-left: 20px; }
+.duplicate-hint a { text-decoration: underline; }
 body { min-width: 320px; min-height: 100dvh; margin: 0; background: radial-gradient(circle at 12% -5%, #d8efff 0, transparent 30rem), radial-gradient(circle at 94% 0, #ede1ff 0, transparent 28rem), #f5f7fb; }
 button, input, select, textarea { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }

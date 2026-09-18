@@ -1,10 +1,11 @@
 import "./styles.css";
+import { matchingEntries } from "./url-matching";
 import { matchesSubcategory, mergeVisibleOrder, visibleNavigation, type SubcategoryFilter } from "./navigation";
 import type { Category, Entry, NavigationPayload, Reminder, ReminderSettings, Subcategory, Subscription, SubscriptionListPayload } from "./shared";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 
-type Modal = "category" | "entry" | "subcategory" | "reminders" | "reminder-settings" | "reminder-hub" | "subscriptions" | "subscription" | null;
+type Modal = "batch" | "category" | "entry" | "subcategory" | "reminders" | "reminder-settings" | "reminder-hub" | "subscriptions" | "subscription" | null;
 const searchEngines = {
   internal: { label: "站内", url: "" },
   google: { label: "谷歌", url: "https://www.google.com/search?q=" },
@@ -49,6 +50,7 @@ const state: {
   editingSubscription: null,
 };
 
+const selectedEntries = new Set<number>();
 let mutationPending = false;
 let renderedModal: Modal = null;
 let modalFormSnapshot = "";
@@ -222,6 +224,7 @@ function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string
   const controls = managing
     ? `<div class="card-controls" aria-label="${escape(entry.title)} 的管理操作">
          <span class="visibility ${entry.visibility}">${entry.visibility === "public" ? "公开" : "私密"}</span>
+         <label class="entry-selection"><input type="checkbox" data-select-entry="${entry.id}" aria-label="选择 ${escape(entry.title)}" ${selectedEntries.has(entry.id) ? "checked" : ""} />选择</label>
          ${actionButton("编辑", "edit-entry", entry.id)}
          ${moveButtons("entry", entry.id)}
          ${actionButton("删除", "delete-entry", entry.id, "", "danger-control")}
@@ -331,6 +334,7 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
       ${categoryTabs}
       ${subcategoryTabs}
       ${admin ? categoryTools(category, activeSubcategory) : ""}
+      ${admin && state.isManaging ? `<div class="batch-toolbar">${actionButton("选择当前分组", "select-visible")}${actionButton("取消选择", "clear-selection")}<span id="selected-count" aria-live="polite">已选 ${selectedEntries.size} 项</span>${actionButton("批量整理", "open-batch", undefined, selectedEntries.size ? "" : "disabled", "primary-button")}</div>` : ""}
       <div class="navigation-grid">${entries.length ? entries.map((entry) => card(entry, state.isManaging, admin)).join("") : admin ? empty : ""}</div>
     </section>`
     : "";
@@ -429,7 +433,7 @@ function entryForm(categories: Category[]): string {
   const categoryId = entry?.categoryId ?? state.selectedCategory ?? categories[0]?.id;
   const subcategory = entry ? entry.subcategory : state.selectedSubcategory;
   const reminderMode = entry?.reminderMode ?? "calendar";
-  return modalShell(entry ? "编辑站点" : "添加站点", `<form id="entry-form" class="stack-form"><label class="sr-only" for="entry-category">分类</label><select id="entry-category" name="categoryId" required>${categories.map((category) => `<option value="${category.id}" ${category.id === categoryId ? "selected" : ""}>${escape(category.name)}</option>`).join("")}</select><div class="form-two entry-primary-row"><label>站点名称<input name="title" required maxlength="120" value="${escape(entry?.title)}" autofocus /></label><label>图标${iconPicker(entry?.icon)}</label></div><label>链接 URL<input id="entry-url" name="url" required type="url" maxlength="2000" value="${escape(entry?.url)}" /></label><div class="form-two"><label>子分类<select id="entry-subcategory" name="subcategory">${subcategoryOptions(categoryId, subcategory)}</select></label><label class="reminder-interval-field">签到间隔<span class="reminder-interval-control"><input name="reminderIntervalDays" type="number" min="1" max="3660" value="${escape(entry?.reminderIntervalDays)}" /><select name="reminderMode"><option value="calendar" ${reminderMode === "calendar" ? "selected" : ""}>天</option><option value="elapsed" ${reminderMode === "elapsed" ? "selected" : ""}>小时</option></select><button class="reminder-help" type="button" aria-label="签到间隔说明" data-tooltip="选择“天”时按北京时间自然日计算，次日凌晨 0 点刷新；选择“小时”时，从完成签到起累计满小时后提醒。">?</button></span></label></div><div class="form-two form-notes"><label>公开备注<textarea name="note" maxlength="500" rows="2">${escape(entry?.note)}</textarea></label><label>私密备注<textarea name="privateNote" maxlength="500" rows="2">${escape(entry?.privateNote)}</textarea></label></div><label>访客可见性<select name="visibility"><option value="private" ${entry?.visibility !== "public" ? "selected" : ""}>私密</option><option value="public" ${entry?.visibility === "public" ? "selected" : ""}>公开</option></select></label><div class="form-actions"><button class="primary-button" type="submit">${entry ? "保存站点" : "添加站点"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
+  return modalShell(entry ? "编辑站点" : "添加站点", `<form id="entry-form" class="stack-form"><label class="sr-only" for="entry-category">分类</label><select id="entry-category" name="categoryId" required>${categories.map((category) => `<option value="${category.id}" ${category.id === categoryId ? "selected" : ""}>${escape(category.name)}</option>`).join("")}</select><div class="form-two entry-primary-row"><label>站点名称<input name="title" required maxlength="120" value="${escape(entry?.title)}" autofocus /></label><label>图标${iconPicker(entry?.icon)}</label></div><label>链接 URL<input id="entry-url" name="url" required type="url" maxlength="2000" value="${escape(entry?.url)}" aria-describedby="duplicate-hint" /></label><div id="duplicate-hint" class="duplicate-hint" role="status"></div><div class="form-two"><label>子分类<select id="entry-subcategory" name="subcategory">${subcategoryOptions(categoryId, subcategory)}</select></label><label class="reminder-interval-field">签到间隔<span class="reminder-interval-control"><input name="reminderIntervalDays" type="number" min="1" max="3660" value="${escape(entry?.reminderIntervalDays)}" /><select name="reminderMode"><option value="calendar" ${reminderMode === "calendar" ? "selected" : ""}>天</option><option value="elapsed" ${reminderMode === "elapsed" ? "selected" : ""}>小时</option></select><button class="reminder-help" type="button" aria-label="签到间隔说明" data-tooltip="选择“天”时按北京时间自然日计算，次日凌晨 0 点刷新；选择“小时”时，从完成签到起累计满小时后提醒。">?</button></span></label></div><div class="form-two form-notes"><label>公开备注<textarea name="note" maxlength="500" rows="2">${escape(entry?.note)}</textarea></label><label>私密备注<textarea name="privateNote" maxlength="500" rows="2">${escape(entry?.privateNote)}</textarea></label></div><label>访客可见性<select name="visibility"><option value="private" ${entry?.visibility !== "public" ? "selected" : ""}>私密</option><option value="public" ${entry?.visibility === "public" ? "selected" : ""}>公开</option></select></label><div class="form-actions"><button class="primary-button" type="submit">${entry ? "保存站点" : "添加站点"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
 }
 
 function subcategoryForm(): string {
@@ -536,6 +540,7 @@ function subscriptionForm(): string {
 }
 
 function modal(): string {
+  if (state.modal === "batch") return batchForm();
   if (state.modal === "category") return categoryForm();
   if (state.modal === "entry") return entryForm(state.navigation?.categories ?? []);
   if (state.modal === "subcategory") return subcategoryForm();
@@ -602,6 +607,7 @@ async function renderAdmin() {
       api<SubscriptionListPayload>("/api/admin/subscriptions", { headers: {} }),
     ]);
     state.navigation = navigation;
+    for (const id of selectedEntries) if (!navigation.entries.some((entry) => entry.id === id)) selectedEntries.delete(id);
     state.reminders = reminderData.reminders;
     state.reminderSettings = reminderSettings;
     state.subscriptions = subscriptionData.subscriptions;
@@ -677,12 +683,14 @@ function bindNavigationEvents(admin: boolean) {
     focusSearchInput();
   }));
   app.querySelectorAll<HTMLButtonElement>("[data-category]").forEach((node) => node.addEventListener("click", () => {
+    selectedEntries.clear();
     state.selectedCategory = Number(node.dataset.category);
     state.selectedSubcategory = undefined;
     if (admin) renderAdminView();
     else renderPublicView();
   }));
   app.querySelectorAll<HTMLButtonElement>("[data-subcategory], [data-subcategory-filter]").forEach((node) => node.addEventListener("click", () => {
+    selectedEntries.clear();
     state.selectedSubcategory = node.dataset.subcategoryFilter === "all" ? undefined : node.dataset.subcategoryFilter === "ungrouped" ? null : node.dataset.subcategory;
     if (admin) renderAdminView();
     else renderPublicView();
@@ -989,7 +997,67 @@ function bindIconPicker() {
   });
 }
 
+function refreshDuplicateHint() {
+  const panel = app.querySelector<HTMLElement>("#duplicate-hint");
+  const input = app.querySelector<HTMLInputElement>("#entry-url");
+  if (!panel || !input) return;
+  const matches = matchingEntries(input.value, state.navigation?.entries ?? [], state.editingEntry?.id);
+  panel.innerHTML = matches.length ? `<strong>已有相似网址（仍可保存）</strong><ul>${matches.slice(0, 8).map(({ entry, kind }) => {
+    const category = state.navigation?.categories.find((item) => item.id === entry.categoryId);
+    return `<li>${kind === "page" ? "可能是同一页面" : "同站点，不同页面"}：<a href="${escape(entry.url)}" target="_blank" rel="noopener noreferrer">${escape(entry.title)}</a> · ${escape(category?.name)} / ${escape(entry.subcategory ?? "未分组")}</li>`;
+  }).join("")}</ul>${matches.length > 8 ? `<p>另有 ${matches.length - 8} 项相似网址。</p>` : ""}` : "";
+}
+
+function batchForm(): string {
+  const entries = state.navigation?.entries.filter((entry) => selectedEntries.has(entry.id)) ?? [];
+  return modalShell("批量整理", `<form id="batch-form" class="stack-form"><p>将修改以下 ${entries.length} 个站点，其他内容保持不变。</p><ul class="batch-preview">${entries.map((entry) => `<li>${escape(entry.title)} · ${entry.visibility === "public" ? "公开" : "私密"}</li>`).join("")}</ul>
+    <label>操作<select name="action" id="batch-action"><option value="move">移动分类 / 子分类</option><option value="visibility">修改可见性</option></select></label>
+    <div id="batch-move-fields" class="stack-form"><label>目标分类<select name="categoryId" id="batch-category">${state.navigation?.categories.map((category) => `<option value="${category.id}" ${category.id === state.selectedCategory ? "selected" : ""}>${escape(category.name)}（${category.visibility === "public" ? "公开" : "私密"}）</option>`).join("")}</select></label><label>目标子分类<select name="subcategory" id="batch-subcategory">${subcategoryOptions(state.selectedCategory ?? undefined, null)}</select></label><p class="form-hint">移入“未分组”的站点不会向访客显示；已标记公开的站点移入公开分类的子分类后会对访客可见。</p></div>
+    <label id="batch-visibility-field" hidden>设为<select name="visibility" disabled><option value="private">私密</option><option value="public">公开</option></select><span class="form-hint">公开站点仍须位于公开分类且已分组，访客才能查看。</span></label>
+    <div class="form-actions"><button type="submit" class="primary-button">确认批量修改</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
+}
+
+function bindBatchEvents() {
+  app.querySelectorAll<HTMLInputElement>("[data-select-entry]").forEach((input) => input.addEventListener("change", () => {
+    const id = Number(input.dataset.selectEntry);
+    if (input.checked && selectedEntries.size >= 50) { input.checked = false; notice("每次最多选择 50 项。", "error"); return; }
+    if (input.checked) selectedEntries.add(id); else selectedEntries.delete(id);
+    const counter = app.querySelector("#selected-count");
+    if (counter) counter.textContent = `已选 ${selectedEntries.size} 项`;
+    const button = app.querySelector<HTMLButtonElement>('[data-action="open-batch"]');
+    if (button) button.disabled = !selectedEntries.size;
+  }));
+  app.querySelector<HTMLSelectElement>("#batch-action")?.addEventListener("change", (event) => {
+    const move = (event.currentTarget as HTMLSelectElement).value === "move";
+    const moveFields = app.querySelector<HTMLElement>("#batch-move-fields")!;
+    const visibilityField = app.querySelector<HTMLElement>("#batch-visibility-field")!;
+    moveFields.hidden = !move;
+    visibilityField.hidden = move;
+    moveFields.querySelectorAll("select").forEach((select) => select.disabled = !move);
+    visibilityField.querySelector("select")!.disabled = move;
+  });
+  app.querySelector<HTMLSelectElement>("#batch-category")?.addEventListener("change", (event) => {
+    app.querySelector("#batch-subcategory")!.innerHTML = subcategoryOptions(Number((event.currentTarget as HTMLSelectElement).value), null);
+  });
+  app.querySelector<HTMLFormElement>("#batch-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
+    if (!beginMutation(form)) return;
+    try {
+      await api("/api/admin/entries/batch", { method: "POST", body: JSON.stringify({ ...formValue(form), ids: [...selectedEntries] }) });
+      selectedEntries.clear();
+      state.modal = null;
+      notice("批量整理已保存。");
+      await renderAdmin();
+    } catch (caught) { notice(messageOf(caught), "error"); }
+    finally { endMutation(form); }
+  });
+}
+
 function bindAdminEvents() {
+  bindBatchEvents();
+  app.querySelector<HTMLInputElement>("#entry-url")?.addEventListener("input", refreshDuplicateHint);
+  refreshDuplicateHint();
   app.querySelector<HTMLFormElement>("#reminder-settings-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;
@@ -1088,6 +1156,17 @@ function bindAdminEvents() {
 async function handleAdminAction(node: HTMLButtonElement) {
   const action = node.dataset.action ?? "";
   const id = Number(node.dataset.id);
+  if (["select-visible", "clear-selection", "open-batch"].includes(action)) {
+    if (action === "open-batch") { if (selectedEntries.size) { state.modal = "batch"; renderAdminView(); } return; }
+    selectedEntries.clear();
+    if (action === "select-visible") {
+      const entries = state.navigation?.entries.filter((entry) => entry.categoryId === state.selectedCategory && matchesSubcategory(entry, state.selectedSubcategory)) ?? [];
+      if (entries.length > 50) { notice("每次最多选择 50 项，请逐项选择。", "error"); }
+      else entries.forEach((entry) => selectedEntries.add(entry.id));
+    }
+    renderAdminView();
+    return;
+  }
   if (action === "move-entry" || action === "move-category") {
     await moveItem(node, action === "move-entry" ? "entry" : "category", id);
     return;
@@ -1106,6 +1185,7 @@ async function handleAdminAction(node: HTMLButtonElement) {
     return;
   }
   if (action === "toggle-manage") {
+    selectedEntries.clear();
     state.isManaging = !state.isManaging;
     state.modal = null;
     state.editingCategory = null;
