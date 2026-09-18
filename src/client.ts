@@ -1,4 +1,5 @@
 import "./styles.css";
+import { appearance } from "./appearance";
 import { checkInTiming, renewalDate, subscriptionTiming } from "./reminder-display";
 import { matchingEntries } from "./url-matching";
 import { matchesSubcategory, mergeVisibleOrder, visibleNavigation, type SubcategoryFilter } from "./navigation";
@@ -180,7 +181,8 @@ function navigationShell(content: string, admin = false): string {
          <button class="header-reminder" type="button" data-action="open-reminder-hub">提醒${reminderCount() ? `<span>${reminderCount()}</span>` : ""}</button>
        <button class="header-link" type="button" data-action="logout">退出</button>`
     : `<a href="/admin" class="header-action">管理</a>`;
-  return `<header class="site-header"><a class="brand" href="/" aria-label="返回导航首页"><span class="brand-mark" aria-hidden="true">◆</span><span>个人导航</span></a><nav aria-label="页面操作">${adminTools}</nav></header>${content}`;
+  const preferences = `<div class="appearance-controls"><label><span class="sr-only">外观主题</span><select id="theme-preference" aria-label="外观主题">${([["system", "跟随系统"], ["light", "浅色"], ["dark", "深色"]] as const).map(([value, label]) => `<option value="${value}" ${appearance.theme === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><label><span class="sr-only">导航布局</span><select id="layout-preference" aria-label="导航布局"><option value="cards" ${appearance.layout === "cards" ? "selected" : ""}>卡片布局</option><option value="compact" ${appearance.layout === "compact" ? "selected" : ""}>紧凑列表</option></select></label></div>`;
+  return `<header class="site-header"><a class="brand" href="/" aria-label="返回导航首页"><span class="brand-mark" aria-hidden="true">◆</span><span>个人导航</span></a><nav aria-label="页面操作">${preferences}${adminTools}</nav></header>${content}`;
 }
 
 function selectedCategory(navigation: NavigationPayload): Category | undefined {
@@ -609,7 +611,7 @@ function renderAdminView() {
     const dialog = app.querySelector<HTMLElement>(".modal-card")!;
     (dialog.querySelector<HTMLElement>("[autofocus]") ?? focusableElements(dialog)[0])?.focus();
   } else if (previousModal) {
-    const trigger = [...app.querySelectorAll<HTMLButtonElement>("[data-action]")].find((button) => button.dataset.action === modalReturnFocus?.action && button.dataset.id === modalReturnFocus?.id);
+    const trigger = [...app.querySelectorAll<HTMLButtonElement>("[data-action]")].find((button) => !button.disabled && button.dataset.action === modalReturnFocus?.action && button.dataset.id === modalReturnFocus?.id);
     (trigger ?? app.querySelector<HTMLButtonElement>('[data-action="toggle-manage"]'))?.focus();
     modalReturnFocus = null;
   }
