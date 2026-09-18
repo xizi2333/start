@@ -43,10 +43,12 @@ export function reminderStorageMissing(caught: unknown): boolean {
 export async function loadReminderSettings(env: ReminderEmailEnv): Promise<ReminderSettings> {
   try {
     const row = await env.DB.prepare("SELECT admin_email FROM reminder_settings WHERE id = 1").first<DbRow>();
+    const delivery = await env.DB.prepare("SELECT sent_at, reminder_count FROM reminder_email_deliveries ORDER BY sent_at DESC LIMIT 1").first<DbRow>();
     return {
       adminEmail: row ? String(row.admin_email) : null,
       deliveryConfigured: configured(env.RESEND_API_KEY) && configured(env.RESEND_FROM_EMAIL),
       storageReady: true,
+      lastDelivery: delivery ? { sentAt: Number(delivery.sent_at), reminderCount: Number(delivery.reminder_count) } : null,
     };
   } catch (caught) {
     if (!reminderStorageMissing(caught)) throw caught;

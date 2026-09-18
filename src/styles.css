@@ -15,6 +15,11 @@
 .duplicate-hint:not(:empty) { padding: 12px; border: 1px solid #eadbb8; border-radius: 10px; background: #fffaf0; color: #84672c; font-size: 13px; overflow-wrap: anywhere; }
 .duplicate-hint ul { margin: 8px 0 0; padding-left: 20px; }
 .duplicate-hint a { text-decoration: underline; }
+.subscription-status.is-warning { color: #84672c; background: #fff3cd; }
+.subscription-status.is-expired { color: #b23547; background: #ffe7eb; }
+.renewal-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.renewal-tools p { flex-basis: 100%; }
+.reminder-item .reminder-timing { color: #b23547; font-weight: 700; }
 body { min-width: 320px; min-height: 100dvh; margin: 0; background: radial-gradient(circle at 12% -5%, #d8efff 0, transparent 30rem), radial-gradient(circle at 94% 0, #ede1ff 0, transparent 28rem), #f5f7fb; }
 button, input, select, textarea { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
@@ -187,7 +192,7 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 .reminder-hub-item { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px; border: 1px solid #dce6f2; border-radius: 14px; background: #fbfcff; }
 .reminder-hub-copy { display: grid; gap: 3px; min-width: 0; }
 .reminder-hub-copy strong { color: #30415b; font-size: 14px; }
-.reminder-hub-copy p { margin: 0; overflow: hidden; color: #7a899e; font-size: 12px; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+.reminder-hub-copy p { margin: 0; overflow: hidden; color: #7a899e; font-size: 12px; line-height: 1.5; text-overflow: ellipsis; white-space: normal; }
 .reminder-hub-item .primary-button { white-space: nowrap; }
 .subscription-toolbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .subscription-toolbar p { margin: 0; color: #5f6f87; font-size: 13px; line-height: 1.6; }
@@ -278,3 +283,5 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
 }
+
+.reminder-hub-copy p { white-space: normal; }

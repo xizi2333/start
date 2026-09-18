@@ -1,4 +1,5 @@
 import "./styles.css";
+import { checkInTiming, renewalDate, subscriptionTiming } from "./reminder-display";
 import { matchingEntries } from "./url-matching";
 import { matchesSubcategory, mergeVisibleOrder, visibleNavigation, type SubcategoryFilter } from "./navigation";
 import type { Category, Entry, NavigationPayload, Reminder, ReminderSettings, Subcategory, Subscription, SubscriptionListPayload } from "./shared";
@@ -176,7 +177,7 @@ function navigationShell(content: string, admin = false): string {
   const adminTools = admin
     ? `<a href="/" class="header-link">查看公开页</a>
          <button class="header-action ${state.isManaging ? "is-active" : ""}" type="button" data-action="toggle-manage">${state.isManaging ? "完成管理" : "管理"}</button>
-         <button class="header-reminder" type="button" data-action="open-reminder-hub">提醒${state.reminders.length ? `<span>${state.reminders.length}</span>` : ""}</button>
+         <button class="header-reminder" type="button" data-action="open-reminder-hub">提醒${reminderCount() ? `<span>${reminderCount()}</span>` : ""}</button>
        <button class="header-link" type="button" data-action="logout">退出</button>`
     : `<a href="/admin" class="header-action">管理</a>`;
   return `<header class="site-header"><a class="brand" href="/" aria-label="返回导航首页"><span class="brand-mark" aria-hidden="true">◆</span><span>个人导航</span></a><nav aria-label="页面操作">${adminTools}</nav></header>${content}`;
@@ -442,10 +443,10 @@ function subcategoryForm(): string {
 }
 
 function remindersModal(): string {
-  const content = state.reminders.length
-    ? `<div class="reminder-list">${state.reminders.map((reminder) => {
-      const due = reminder.nextReminderAt ? new Date(reminder.nextReminderAt).toLocaleDateString("zh-CN", { month: "short", day: "numeric" }) : "今天";
-      return `<article class="reminder-item"><span class="reminder-icon">${reminderIcon(reminder)}</span><div><strong>${escape(reminder.title)}</strong><p>${escape(reminder.categoryName)} · ${due}</p><a href="${escape(reminder.url)}" target="_blank" rel="noopener noreferrer">打开站点 ↗</a></div>${actionButton("完成签到", "check-in", reminder.id, "", "primary-button compact")}</article>`;
+  const content = currentReminders().length
+    ? `<div class="reminder-list">${currentReminders().map((reminder) => {
+      const due = reminder.nextReminderAt ? new Date(reminder.nextReminderAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }) : "今天";
+      return `<article class="reminder-item"><span class="reminder-icon">${reminderIcon(reminder)}</span><div><strong>${escape(reminder.title)}</strong><p>${escape(reminder.categoryName)} · ${due}（北京时间）</p><p class="reminder-timing" data-check-in-time="${reminder.nextReminderAt ?? Date.now()}">${checkInTiming(reminder.nextReminderAt ?? Date.now())}</p><a href="${escape(reminder.url)}" target="_blank" rel="noopener noreferrer">打开站点 ↗</a></div>${actionButton("完成签到", "check-in", reminder.id, "", "primary-button compact")}</article>`;
     }).join("")}</div>`
     : `<div class="reminder-empty"><span aria-hidden="true">✓</span><h3>暂时没有待签到项目</h3></div>`;
   return modalShell("待签到", content);
@@ -458,7 +459,7 @@ function reminderSettingsModal(): string {
     : settings.deliveryConfigured
       ? `<p class="reminder-settings-status is-ready">Resend 发件配置已完成。</p>`
       : `<p class="reminder-settings-status is-warning">收件邮箱可以先保存；配置 Resend API Key 和发件域名后，邮件才会正式发送。</p>`;
-  return modalShell("签到邮件提醒", `<form id="reminder-settings-form" class="stack-form"><p class="reminder-settings-copy">每天北京时间 20:00 检查待签到项目。</p><label>管理员收件邮箱<input name="adminEmail" type="email" required maxlength="254" autocomplete="email" value="${escape(settings.adminEmail)}" autofocus /></label>${status}<div class="form-actions"><button class="primary-button" type="submit" ${settings.storageReady ? "" : "disabled"}>保存邮箱</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
+  return modalShell("签到邮件提醒", `<form id="reminder-settings-form" class="stack-form"><p class="reminder-settings-copy">每天北京时间 20:00 检查签到和订阅到期提醒。</p><label>管理员收件邮箱<input name="adminEmail" type="email" required maxlength="254" autocomplete="email" value="${escape(settings.adminEmail)}" autofocus /></label>${status}<p class="form-hint">${escape(emailDeliverySummary())}</p><div class="form-actions"><button class="primary-button" type="submit" ${settings.storageReady ? "" : "disabled"}>保存邮箱</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
 }
 
 function reminderHubModal(): string {
@@ -466,9 +467,9 @@ function reminderHubModal(): string {
   const subscriptionSummary = !state.subscriptionStorageReady
     ? "订阅表尚未初始化"
     : state.subscriptions.length
-      ? `已维护 ${state.subscriptions.length} 个订阅`
+      ? `${state.subscriptions.filter((item) => subscriptionTiming(item).due).length} 个到期提醒 · 共 ${state.subscriptions.length} 个订阅`
       : "还没有添加订阅";
-  const checkInSummary = state.reminders.length ? `${state.reminders.length} 个项目待签到` : "当前没有待签到项目";
+  const checkInSummary = currentReminders().length ? `${currentReminders().length} 个项目待签到` : "当前没有待签到项目";
   const emailSummary = !settings.storageReady
     ? "邮箱设置表尚未初始化"
     : settings.adminEmail
@@ -487,16 +488,32 @@ function reminderHubModal(): string {
     </article>
     <article class="reminder-hub-item">
       <span class="reminder-icon" aria-hidden="true">✉</span>
-      <div class="reminder-hub-copy"><strong>提醒邮箱</strong><p>${escape(emailSummary)}</p></div>
+      <div class="reminder-hub-copy"><strong>提醒邮箱</strong><p>${escape(emailSummary)}</p><p>${escape(emailDeliverySummary())}</p></div>
       ${actionButton("设置邮箱", "open-reminder-settings", undefined, "", "primary-button compact")}
     </article>
   </div>`);
 }
 
+function currentReminders(): Reminder[] {
+  if (!state.navigation) return state.reminders;
+  const navigation = state.navigation;
+  return navigation.entries.filter((entry) => entry.nextReminderAt !== null && entry.nextReminderAt <= Date.now())
+    .map((entry) => ({ ...entry, categoryName: navigation.categories.find((category) => category.id === entry.categoryId)?.name ?? "", overdue: true }))
+    .sort((a, b) => (a.nextReminderAt ?? 0) - (b.nextReminderAt ?? 0));
+}
+
+function reminderCount(): number {
+  return currentReminders().length + state.subscriptions.filter((subscription) => subscriptionTiming(subscription).due).length;
+}
+
+function emailDeliverySummary(): string {
+  const delivery = state.reminderSettings.lastDelivery;
+  return delivery ? `最近提交邮件：${new Date(delivery.sentAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })}（北京时间），${delivery.reminderCount} 项提醒。仅表示邮件服务已接收，不代表已送达。` : "暂无成功发送记录。";
+}
+
 function subscriptionStatus(subscription: Subscription): string {
-  if (!subscription.isActive) return `<span class="subscription-status is-inactive">已停用</span>`;
-  if (subscription.lastNotifiedExpiryOn === subscription.expiresOn) return `<span class="subscription-status is-notified">已提醒</span>`;
-  return `<span class="subscription-status is-active">启用</span>`;
+  const timing = subscriptionTiming(subscription);
+  return `<span class="subscription-status is-${timing.tone}" data-subscription-status="${subscription.id}">${timing.label}</span>${subscription.isActive ? `<span class="subscription-status is-notified">${subscription.lastNotifiedExpiryOn === subscription.expiresOn ? "本轮邮件已提醒" : "本轮邮件未提醒"}</span>` : ""}`;
 }
 
 function subscriptionsModal(): string {
@@ -513,6 +530,7 @@ function subscriptionsModal(): string {
             ${subscription.url ? `<a href="${escape(subscription.url)}" target="_blank" rel="noopener noreferrer">打开管理链接 ↗</a>` : ""}
           </div>
           <div class="subscription-item-actions">
+            ${actionButton("续期", "renew-subscription", subscription.id)}
             ${actionButton("编辑", "edit-subscription", subscription.id)}
             ${actionButton(subscription.isActive ? "停用" : "启用", "toggle-subscription", subscription.id)}
             ${actionButton("删除", "delete-subscription", subscription.id, "", "danger-control")}
@@ -532,6 +550,7 @@ function subscriptionForm(): string {
       <label>到期日期<input name="expiresOn" required type="date" value="${escape(subscription?.expiresOn)}" /></label>
       <label>提前提醒天数<span class="subscription-reminder-control"><input name="remindBeforeDays" required type="number" min="0" max="3660" value="${escape(subscription?.remindBeforeDays ?? 7)}" /><button class="reminder-help" type="button" aria-label="提前提醒天数说明" data-tooltip="0 表示到期当天提醒。">?</button></span></label>
     </div>
+    ${subscription ? `<div class="renewal-tools"><span>续期日期：</span>${actionButton("+1 个月", "renew-date", undefined, 'data-months="1"')}${actionButton("+1 年", "renew-date", undefined, 'data-months="12"')}<p class="form-hint">从所选到期日和今天中较晚的一天起算，月底自动取目标月最后一天；保存后生效，不进行支付或自动续费。</p></div>` : ""}
     <label>管理链接<input name="url" type="url" maxlength="2000" value="${escape(subscription?.url)}" /></label>
     <label>备注<textarea name="note" maxlength="500" rows="2">${escape(subscription?.note)}</textarea></label>
     <label>状态<select name="isActive"><option value="1" ${isActive ? "selected" : ""}>启用</option><option value="0" ${isActive ? "" : "selected"}>停用</option></select></label>
@@ -1245,11 +1264,21 @@ async function handleAdminAction(node: HTMLButtonElement) {
     renderAdminView();
     return;
   }
-  if (action === "edit-subscription") {
+  if (action === "edit-subscription" || action === "renew-subscription") {
     state.editingSubscription = state.subscriptions.find((item) => item.id === id) ?? null;
     if (!state.editingSubscription) return;
     state.modal = "subscription";
     renderAdminView();
+    if (action === "renew-subscription") app.querySelector<HTMLInputElement>('input[name="expiresOn"]')?.focus();
+    return;
+  }
+  if (action === "renew-date") {
+    const input = app.querySelector<HTMLInputElement>('input[name="expiresOn"]');
+    if (input) {
+      if (!input.value || !input.validity.valid) { notice("请先填写有效的到期日期。", "error"); return; }
+      input.value = renewalDate(input.value, Number(node.dataset.months));
+      input.focus();
+    }
     return;
   }
   if (action === "new-subcategory") {
@@ -1315,5 +1344,20 @@ function boot() {
   if (location.pathname === "/admin") void renderAdmin();
   else void renderPublic();
 }
+
+window.setInterval(() => {
+  app.querySelectorAll<HTMLElement>("[data-subscription-status]").forEach((element) => {
+    const subscription = state.subscriptions.find((item) => item.id === Number(element.dataset.subscriptionStatus));
+    if (!subscription) return;
+    const status = subscriptionTiming(subscription);
+    element.textContent = status.label;
+    element.className = `subscription-status is-${status.tone}`;
+  });
+  app.querySelectorAll<HTMLElement>("[data-check-in-time]").forEach((element) => {
+    element.textContent = checkInTiming(Number(element.dataset.checkInTime));
+  });
+  const button = app.querySelector<HTMLElement>('[data-action="open-reminder-hub"]');
+  if (button) button.innerHTML = `提醒${reminderCount() ? `<span>${reminderCount()}</span>` : ""}`;
+}, 60_000);
 
 boot();

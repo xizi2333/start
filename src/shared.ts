@@ -47,6 +47,7 @@ export interface ReminderSettings {
   adminEmail: string | null;
   deliveryConfigured: boolean;
   storageReady: boolean;
+  lastDelivery?: { sentAt: number; reminderCount: number } | null;
 }
 
 export interface Subscription {
