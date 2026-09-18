@@ -285,6 +285,21 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 }
 
 .reminder-hub-copy p { white-space: normal; }
+.visitor-feedback { padding-bottom: 28px; }
+.visitor-feedback details { padding: 18px; border: 1px solid #dce5f2; border-radius: 14px; background: #fff; }
+.visitor-feedback summary { cursor: pointer; font-weight: 700; }
+.visitor-feedback .stack-form { margin-top: 18px; }
+.feedback-honeypot { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.feedback-inbox { display: grid; gap: 12px; }
+.feedback-item { border: 1px solid #dce5f2; border-radius: 12px; padding: 14px; }
+.feedback-item time { font-size: 12px; color: #728198; }
+.feedback-message { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.feedback-item a { display: block; overflow-wrap: anywhere; color: #346dc8; }
+.feedback-success { margin: 0; color: #177352; }
+:root[data-theme="dark"] :is(.visitor-feedback details, .feedback-item) { background: #172238; border-color: #3b4d68; }
+:root[data-theme="dark"] .feedback-item time { color: #b1bed1; }
+:root[data-theme="dark"] .feedback-item a { color: #a1c6ff; }
+:root[data-theme="dark"] .feedback-success { color: #a2e5c4; }
 
 /* Display preferences apply only to navigation and its administration pages. */
 :root { color-scheme: light; }

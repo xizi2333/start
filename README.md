@@ -14,6 +14,7 @@
 - 网址提示：新增和编辑时，忽略协议差异、`www`、默认端口、末尾斜线、常见跟踪参数及参数顺序，提示可能重复的页面；保留业务参数、路径大小写、非默认端口、其他子域名和 hash 路由。同站点不同页面仅作轻提示，不阻止保存，也不会自动修改网址。
 - 提醒状态：按北京时间显示到期倒计时、过期天数，区分到期状态与邮件提醒状态，提供续期日期快捷操作及最近邮件提交记录；邮件服务接收不代表送达。
 - 外观：公开导航和管理页支持跟随系统、浅色和深色主题，以及卡片/紧凑列表布局，偏好保存在当前浏览器。独立的文本云盘和订阅转换页面不受此设置影响。
+- 访客留言：无需登录，可只留言或可选附上站点。管理员在“访客留言”中逐条标记已读、忽略或审核加入导航，留言本身不公开。
 - 签到提醒：支持按北京时间自然日或按累计小时设置周期。
 - 邮件提醒：由 Cron 每天检查，通过 Resend 发送签到和订阅到期汇总邮件。
 - 订阅提醒：维护少量会员、域名或服务的到期日期；`0` 表示到期当天提醒。
@@ -24,7 +25,10 @@
 
 | 地址 | 认证 | 用途 |
 | --- | --- | --- |
-| `/` | 无 | 公开导航页 |
+| `/` | 无 | 公开导航页与访客留言表单 |
+| `/api/public/feedback` | 无，仅同源 POST | 提交留言及可选站点 |
+| `/api/admin/feedback` | 管理员 Session | 待处理留言列表 |
+| `/api/admin/feedback/<id>` | 管理员 Session，同源 POST | 逐条批准、已读或忽略 |
 | `/admin` | 管理员密码 | 导航管理、签到提醒、订阅提醒和提醒邮箱 |
 | `/sublink/` | 无 | 订阅转换页面 |
 | `/sublink/singbox?config=...` | 无 | 输出 Sing-Box JSON |
@@ -38,6 +42,15 @@
 `/admin/textdisk/` 直接访问时，如果当前没有 Session，会跳转到 `/admin` 登录；登录成功后返回文本云盘页面。导航管理和文本云盘使用同一套管理员密码和 Session。
 
 订阅转换页面和接口是无状态的：配置只在当前请求中处理，不写入 D1，也不绑定 `SUBLINK_KV`。自定义路由规则只随转换请求提交，不保存到服务器。
+
+## 访客留言与站点审核
+
+- 访客通过首页“留言建议”提交，留言必填（最多 2000 字）；站点链接可选，仅允许不含用户名、密码的 HTTP(S) 链接。填写站点名称时必须附上链接，链接有值但名称为空时使用域名。
+- 同一来源在每个 15 分钟窗口内最多提交 5 条，来源地址仅用于生成哈希限流键，不直接存储 IP。留言列表和审核接口仅管理员可访问。
+- 管理页顶部“访客留言”显示待处理记录；纯留言支持“标记已读”或“忽略”，附站点留言支持“审核并加入”或“忽略”。每次展示最早 100 条，处理后可刷新加载后续记录。
+- 审核时可修改站名、URL、分类、子分类和可见性，复用相似网址提示，默认设为私密。留言不会自动写入公开备注；公开站点仍必须位于公开分类且已分组。
+- 批准与建站在同一个数据库批次中完成，并使用唯一关联防止重复加入。已读、忽略和批准记录留在数据库中，移出待处理列表。
+- 上线前先执行 `0010_visitor_feedback.sql` 迁移；不需要增加 Secrets，也不会自动发送邮件或通知访客。
 
 ## 管理员认证
 
@@ -144,8 +157,9 @@ Resend 发件域名的 DNS 记录按 Resend 控制台说明添加到 Cloudflare�
 | `0007_email_reminders.sql` | 管理员邮箱和邮件发送记录 |
 | `0008_subscriptions.sql` | 订阅到期提醒 |
 | `0009_textdisk.sql` | 文本云盘文件表 |
+| `0010_visitor_feedback.sql` | 访客留言、来源限流和站点审核关联 |
 
-功能共用一个 D1，但数据表按用途分开：导航使用 `categories`、`subcategories`、`entries`；认证使用 `admin_sessions` 和 `login_attempts`；邮件使用 `reminder_settings` 和 `reminder_email_deliveries`；订阅使用 `subscriptions`；文本云盘使用 `textdisk_files`。
+功能共用一个 D1，但数据表按用途分开：导航使用 `categories`、`subcategories`、`entries`；认证使用 `admin_sessions` 和 `login_attempts`；邮件使用 `reminder_settings` 和 `reminder_email_deliveries`；订阅使用 `subscriptions`；文本云盘使用 `textdisk_files`；访客留言使用 `visitor_feedback` 和 `feedback_rate_limits`。
 
 部署时应按迁移编号顺序将目标 D1 更新到当前版本；后续数据库结构变化使用新的迁移文件。
 
@@ -204,7 +218,7 @@ node .\node_modules\wrangler\bin\wrangler.js d1 migrations list start --remote
 node .\node_modules\wrangler\bin\wrangler.js d1 migrations apply start --remote
 ```
 
-目标 D1 应包含 `migrations/` 中的全部迁移，当前版本要求包含 `0009_textdisk.sql`。
+目标 D1 应包含 `migrations/` 中的全部迁移，当前版本要求包含 `0010_visitor_feedback.sql`。
 
 ### 3. 配置 Secrets
 
@@ -272,6 +286,7 @@ node .\node_modules\wrangler\bin\wrangler.js deploy
 | `src/client.ts` | 导航公开页、管理页及交互逻辑 |
 | `src/styles.css` | 导航页面样式 |
 | `src/auth.ts` | 管理员密码和 Session |
+| `src/feedback.ts` | 访客留言校验、限流、列表与原子审核 |
 | `src/reminders.ts` | 签到提醒时间计算 |
 | `src/email-reminders.ts` | Resend 邮件提醒 |
 | `src/subscription-reminders.ts` | 订阅到期日期和提醒查询 |

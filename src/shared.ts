@@ -65,3 +65,16 @@ export interface SubscriptionListPayload {
   subscriptions: Subscription[];
   storageReady: boolean;
 }
+
+export interface VisitorFeedback {
+  id: number;
+  message: string;
+  siteTitle: string | null;
+  siteUrl: string | null;
+  createdAt: number;
+}
+
+export interface FeedbackInbox {
+  items: VisitorFeedback[];
+  total: number;
+}

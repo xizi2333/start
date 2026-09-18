@@ -3,6 +3,7 @@ import { loadReminderSettings, reminderStorageMissing, saveReminderAdminEmail, s
 import { isOverdue, nextReminderAfterCheckIn } from "./reminders";
 import { loadSubscriptions, subscriptionReminderDate, subscriptionStorageMissing } from "./subscription-reminders";
 import { textdiskAdmin, textdiskShare } from "./textdisk";
+import { feedbackInbox, reviewFeedback, submitFeedback } from "./feedback";
 import type { Category, Entry, NavigationPayload, Reminder, ReminderMode, Subcategory, SubscriptionListPayload, Visibility } from "./shared";
 // @ts-ignore Hono JSX is bundled by Wrangler and is intentionally outside the TypeScript app types.
 import { createConverterApp } from "./sublink/app/createApp.jsx";
@@ -304,6 +305,9 @@ async function adminApi(request: Request, env: Env, path: string): Promise<Respo
   if (request.method !== "GET") { const originError = assertSameOrigin(request); if (originError) return originError; }
   if (path === "/api/admin/me" && request.method === "GET") return json({ email: user.username });
   if (path === "/api/admin/navigation" && request.method === "GET") return json(await allNavigation(env, false));
+  if (path === "/api/admin/feedback" && request.method === "GET") return feedbackInbox(env);
+  const feedbackMatch = path.match(/^\/api\/admin\/feedback\/(\d+)$/);
+  if (feedbackMatch && request.method === "POST") return reviewFeedback(env, Number(feedbackMatch[1]), (await body(request)) ?? {});
   if (path === "/api/admin/entries/batch" && request.method === "POST") return batchEntries(env, (await body(request)) ?? {});
   if (path === "/api/admin/reminders" && request.method === "GET") {
     const now = Date.now();
@@ -404,6 +408,10 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
 }
 
 async function api(request: Request, env: Env, path: string): Promise<Response> {
+  if (path === "/api/public/feedback" && request.method === "POST") {
+    const originError = assertSameOrigin(request); if (originError) return originError;
+    return submitFeedback(request, env);
+  }
   if (path === "/api/public/navigation" && request.method === "GET") {
     return json(await allNavigation(env, true), { headers: { "cache-control": "no-store" } });
   }

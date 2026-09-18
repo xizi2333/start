@@ -3,11 +3,11 @@ import { appearance } from "./appearance";
 import { checkInTiming, renewalDate, subscriptionTiming } from "./reminder-display";
 import { matchingEntries } from "./url-matching";
 import { matchesSubcategory, mergeVisibleOrder, visibleNavigation, type SubcategoryFilter } from "./navigation";
-import type { Category, Entry, NavigationPayload, Reminder, ReminderSettings, Subcategory, Subscription, SubscriptionListPayload } from "./shared";
+import type { Category, Entry, NavigationPayload, Reminder, ReminderSettings, Subcategory, Subscription, SubscriptionListPayload, FeedbackInbox, VisitorFeedback } from "./shared";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 
-type Modal = "batch" | "category" | "entry" | "subcategory" | "reminders" | "reminder-settings" | "reminder-hub" | "subscriptions" | "subscription" | null;
+type Modal = "feedback" | "feedback-approve" | "batch" | "category" | "entry" | "subcategory" | "reminders" | "reminder-settings" | "reminder-hub" | "subscriptions" | "subscription" | null;
 const searchEngines = {
   internal: { label: "站内", url: "" },
   google: { label: "谷歌", url: "https://www.google.com/search?q=" },
@@ -52,6 +52,11 @@ const state: {
   editingSubscription: null,
 };
 
+let inbox: FeedbackInbox = { items: [], total: 0 };
+let reviewingFeedback: VisitorFeedback | null = null;
+const feedbackDraft = { message: "", siteTitle: "", siteUrl: "", website: "" };
+let feedbackOpen = location.hash === "#visitor-feedback";
+let feedbackSuccess = "";
 const selectedEntries = new Set<number>();
 let mutationPending = false;
 let renderedModal: Modal = null;
@@ -93,7 +98,7 @@ document.addEventListener("keydown", (event) => {
 });
 
 window.addEventListener("beforeunload", (event) => {
-  if (!modalIsDirty()) return;
+  if (!modalIsDirty() && !Object.values(feedbackDraft).some((value) => value.trim())) return;
   event.preventDefault();
   event.returnValue = "";
 });
@@ -179,8 +184,9 @@ function navigationShell(content: string, admin = false): string {
     ? `<a href="/" class="header-link">查看公开页</a>
          <button class="header-action ${state.isManaging ? "is-active" : ""}" type="button" data-action="toggle-manage">${state.isManaging ? "完成管理" : "管理"}</button>
          <button class="header-reminder" type="button" data-action="open-reminder-hub">提醒${reminderCount() ? `<span>${reminderCount()}</span>` : ""}</button>
+       <button class="header-link" type="button" data-action="open-feedback">访客留言</button>
        <button class="header-link" type="button" data-action="logout">退出</button>`
-    : `<a href="/admin" class="header-action">管理</a>`;
+    : `<a href="/#visitor-feedback" class="header-link" data-open-feedback>留言建议</a><a href="/admin" class="header-action">管理</a>`;
   const preferences = `<div class="appearance-controls"><label><span class="sr-only">外观主题</span><select id="theme-preference" aria-label="外观主题">${([["system", "跟随系统"], ["light", "浅色"], ["dark", "深色"]] as const).map(([value, label]) => `<option value="${value}" ${appearance.theme === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><label><span class="sr-only">导航布局</span><select id="layout-preference" aria-label="导航布局"><option value="cards" ${appearance.layout === "cards" ? "selected" : ""}>卡片布局</option><option value="compact" ${appearance.layout === "compact" ? "selected" : ""}>紧凑列表</option></select></label></div>`;
   return `<header class="site-header"><a class="brand" href="/" aria-label="返回导航首页"><span class="brand-mark" aria-hidden="true">◆</span><span>个人导航</span></a><nav aria-label="页面操作">${preferences}${adminTools}</nav></header>${content}`;
 }
@@ -353,6 +359,7 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
       ${internalSearchPanel(navigation, admin)}
     </section>
     ${content}
+    ${admin ? "" : feedbackForm()}
   </main>
   ${admin ? modal() : ""}
   `, admin);
@@ -561,6 +568,8 @@ function subscriptionForm(): string {
 }
 
 function modal(): string {
+  if (state.modal === "feedback") return feedbackInboxModal();
+  if (state.modal === "feedback-approve") return feedbackApprovalForm();
   if (state.modal === "batch") return batchForm();
   if (state.modal === "category") return categoryForm();
   if (state.modal === "entry") return entryForm(state.navigation?.categories ?? []);
@@ -676,6 +685,7 @@ function renderLogin() {
 }
 
 function bindNavigationEvents(admin: boolean) {
+  if (!admin) bindGuestFeedback();
   app.querySelector<HTMLFormElement>("#search-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget as HTMLFormElement);
@@ -905,6 +915,7 @@ function closeModal() {
   state.editingSubcategory = null;
   state.editingEntry = null;
   state.editingSubscription = null;
+  reviewingFeedback = null;
   renderAdminView();
 }
 
@@ -1075,7 +1086,102 @@ function bindBatchEvents() {
   });
 }
 
+function feedbackForm(): string {
+  return `<section class="content-section visitor-feedback"><details id="visitor-feedback" ${feedbackOpen ? "open" : ""}><summary>留言与站点建议</summary><form id="feedback-form" class="stack-form"><p class="form-hint">无需登录。可以只留言，也可以附上希望收录的站点。内容仅管理员可见，站点经审核后加入导航。</p><label>留言<textarea name="message" required maxlength="2000" rows="4" placeholder="你的建议、问题或推荐理由…">${escape(feedbackDraft.message)}</textarea></label><div class="form-two"><label>站点名称（选填）<input name="siteTitle" maxlength="120" value="${escape(feedbackDraft.siteTitle)}" /></label><label>站点链接（选填）<input name="siteUrl" type="url" maxlength="2000" placeholder="https://example.com" value="${escape(feedbackDraft.siteUrl)}" /></label></div><p class="form-hint">填写站点名称时请同时附上链接；不填名称时使用域名。请勿填写密码或私密访问令牌。</p><label class="feedback-honeypot" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off" value="" /></label><div class="form-actions"><button class="primary-button" type="submit">提交留言</button></div><p class="feedback-success" role="status">${escape(feedbackSuccess)}</p></form></details></section>`;
+}
+
+function bindGuestFeedback() {
+  const form = app.querySelector<HTMLFormElement>("#feedback-form");
+  const details = app.querySelector<HTMLDetailsElement>("#visitor-feedback");
+  if (!form || !details) return;
+  details.addEventListener("toggle", () => { feedbackOpen = details.open; });
+  app.querySelector("[data-open-feedback]")?.addEventListener("click", (event) => {
+    event.preventDefault(); details.open = true; feedbackOpen = true;
+    details.scrollIntoView({ block: "start" });
+    form.querySelector("textarea")?.focus();
+  });
+  form.addEventListener("input", () => {
+    const values = new FormData(form);
+    for (const key of Object.keys(feedbackDraft) as Array<keyof typeof feedbackDraft>) feedbackDraft[key] = String(values.get(key) ?? "");
+    feedbackSuccess = "";
+    form.querySelector("[role='status']")!.textContent = "";
+  });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!beginMutation(form, "提交中…")) return;
+    try {
+      await api("/api/public/feedback", { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+      Object.keys(feedbackDraft).forEach((key) => feedbackDraft[key as keyof typeof feedbackDraft] = "");
+      feedbackSuccess = "留言已提交，感谢你的建议。管理员会逐条查看。";
+      form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea").forEach((input) => { input.value = ""; });
+      form.querySelector("[role='status']")!.textContent = feedbackSuccess;
+    } catch (caught) { notice(messageOf(caught), "error"); }
+    finally { endMutation(form); }
+  });
+}
+
+function feedbackInboxModal(): string {
+  return modalShell("访客留言", `<div class="feedback-inbox"><p>待处理 ${inbox.total} 条${inbox.total > inbox.items.length ? `，当前展示最早 ${inbox.items.length} 条` : ""}。留言内容不会自动公开。</p>${actionButton("刷新列表", "open-feedback")}${inbox.items.length ? inbox.items.map((item) => `<article class="feedback-item"><time>${escape(new Date(item.createdAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }))}（北京时间）</time><p class="feedback-message">${escape(item.message)}</p>${item.siteUrl ? `<p><strong>${escape(item.siteTitle)}</strong></p><a href="${escape(item.siteUrl)}" target="_blank" rel="noopener noreferrer">${escape(item.siteUrl)}</a>` : `<p class="form-hint">仅留言，未附站点</p>`}<div class="form-actions">${item.siteUrl ? actionButton("审核并加入", "approve-feedback", item.id, "", "primary-button") : actionButton("标记已读", "read-feedback", item.id, "", "primary-button")}${actionButton("忽略", "ignore-feedback", item.id)}</div></article>`).join("") : `<p class="form-hint">${inbox.total ? "当前这批已处理，请刷新列表加载其余留言。" : "暂无待处理留言。"}</p>`}</div>`);
+}
+
+function feedbackApprovalForm(): string {
+  const item = reviewingFeedback;
+  if (!item) return feedbackInboxModal();
+  const categories = state.navigation?.categories ?? [];
+  return modalShell("审核并加入站点", `<form id="feedback-approval-form" class="stack-form"><p class="feedback-message">访客留言：${escape(item.message)}</p><p class="form-hint">留言不会作为公开备注保存。请确认站点信息和可见性后再加入。</p><label>站点名称<input name="title" maxlength="120" required value="${escape(item.siteTitle)}" autofocus /></label><label>链接 URL<input id="entry-url" name="url" type="url" maxlength="2000" required value="${escape(item.siteUrl)}" aria-describedby="duplicate-hint" /></label><div id="duplicate-hint" class="duplicate-hint" role="status"></div><label>目标分类<select id="feedback-category" name="categoryId" required>${categories.map((category) => `<option value="${category.id}">${escape(category.name)}（${category.visibility === "public" ? "公开" : "私密"}）</option>`).join("")}</select></label><label>子分类<select id="feedback-subcategory" name="subcategory">${subcategoryOptions(categories[0]?.id, null)}</select></label><label>访客可见性<select name="visibility"><option value="private">私密</option><option value="public">公开</option></select></label><p class="form-hint">只有公开分类下、已分组的公开站点会展示给访客。${categories.length ? "" : "请先关闭弹窗，在管理模式中新建分类。"}</p><div class="form-actions"><button class="primary-button" type="submit" ${categories.length ? "" : "disabled"}>批准并加入导航</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
+}
+
+function removeReviewedFeedback(id: number) {
+  inbox.items = inbox.items.filter((item) => item.id !== id);
+  inbox.total = Math.max(0, inbox.total - 1);
+}
+
+async function handleFeedbackAction(node: HTMLButtonElement, action: string, id: number) {
+  if (action === "approve-feedback") {
+    reviewingFeedback = inbox.items.find((item) => item.id === id) ?? null;
+    if (!reviewingFeedback?.siteUrl) return;
+    state.editingEntry = null;
+    state.modal = "feedback-approve";
+    renderAdminView();
+    return;
+  }
+  if (!beginMutation(node)) return;
+  try {
+    if (action === "open-feedback") inbox = await api<FeedbackInbox>("/api/admin/feedback");
+    else {
+      await api(`/api/admin/feedback/${id}`, { method: "POST", body: JSON.stringify({ action: action === "ignore-feedback" ? "ignore" : "read" }) });
+      removeReviewedFeedback(id);
+      notice(action === "ignore-feedback" ? "已忽略此留言。" : "已标记为已读。");
+    }
+    state.modal = "feedback";
+    renderAdminView();
+  } catch (caught) { notice(messageOf(caught), "error"); }
+  finally { endMutation(node); }
+}
+
+function bindFeedbackApproval() {
+  app.querySelector<HTMLSelectElement>("#feedback-category")?.addEventListener("change", (event) => {
+    app.querySelector("#feedback-subcategory")!.innerHTML = subcategoryOptions(Number((event.currentTarget as HTMLSelectElement).value), null);
+  });
+  app.querySelector<HTMLFormElement>("#feedback-approval-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
+    if (!reviewingFeedback || !beginMutation(form, "加入中…")) return;
+    try {
+      const id = reviewingFeedback.id;
+      await api(`/api/admin/feedback/${id}`, { method: "POST", body: JSON.stringify({ ...formValue(form), action: "approve" }) });
+      removeReviewedFeedback(id);
+      reviewingFeedback = null;
+      state.modal = "feedback";
+      notice("已批准并加入导航。");
+      await renderAdmin();
+    } catch (caught) { notice(messageOf(caught), "error"); }
+    finally { endMutation(form); }
+  });
+}
+
 function bindAdminEvents() {
+  bindFeedbackApproval();
   bindBatchEvents();
   app.querySelector<HTMLInputElement>("#entry-url")?.addEventListener("input", refreshDuplicateHint);
   refreshDuplicateHint();
@@ -1177,6 +1283,10 @@ function bindAdminEvents() {
 async function handleAdminAction(node: HTMLButtonElement) {
   const action = node.dataset.action ?? "";
   const id = Number(node.dataset.id);
+  if (["open-feedback", "approve-feedback", "ignore-feedback", "read-feedback"].includes(action)) {
+    await handleFeedbackAction(node, action, id);
+    return;
+  }
   if (["select-visible", "clear-selection", "open-batch"].includes(action)) {
     if (action === "open-batch") { if (selectedEntries.size) { state.modal = "batch"; renderAdminView(); } return; }
     selectedEntries.clear();
