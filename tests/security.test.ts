@@ -18,6 +18,7 @@ describe("公开数据与请求来源", () => {
     const navigation = await allNavigation({ DB: database } as Env, true);
     expect(navigation.entries).toHaveLength(1);
     expect(queries.join(" ")).toContain("e.visibility = 'public' AND c.visibility = 'public'");
+    expect(queries.join(" ")).toContain("e.subcategory IS NOT NULL AND TRIM(e.subcategory) <> ''");
     expect(navigation.entries[0]).not.toHaveProperty("privateNote");
   });
 });

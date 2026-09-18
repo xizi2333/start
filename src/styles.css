@@ -11,7 +11,8 @@ body { min-width: 320px; min-height: 100dvh; margin: 0; background: radial-gradi
 button, input, select, textarea { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; }
-button:disabled { cursor: wait; opacity: .65; }
+button:disabled { cursor: not-allowed; opacity: .65; }
+button:focus-visible, a:focus-visible { outline: 3px solid #3b82f6; outline-offset: 3px; }
 a { color: inherit; }
 input, select, textarea { width: 100%; min-height: 46px; border: 1px solid #cbd7e9; border-radius: 12px; padding: 11px 13px; color: #17243b; background: #fff; outline: none; transition: border-color .16s ease, box-shadow .16s ease; }
 textarea { min-height: 78px; resize: vertical; }
@@ -116,7 +117,7 @@ input:focus, select:focus, textarea:focus { border-color: #3b82f6; box-shadow: 0
 .card-note.muted { color: #a1adbd; }
 .card-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-top: 1px solid #e2eaf5; background: #f9fbff; }
 .card-controls .visibility { margin-right: auto; }
-.card-controls .control-button, .card-controls .danger-control { min-height: 32px; }
+.card-controls .control-button, .card-controls .danger-control { min-height: 36px; }
 
 .empty-state { grid-column: 1 / -1; min-height: 260px; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 34px; border: 1px dashed #b9cae2; border-radius: 18px; color: #718199; background: #ffffff99; text-align: center; }
 .empty-state h1, .empty-state h2 { margin: 0; color: #30415b; font-size: 20px; }

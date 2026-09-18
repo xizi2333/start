@@ -136,7 +136,7 @@ export async function allNavigation(env: Env, onlyPublic: boolean): Promise<Navi
     ? "SELECT id, name, sort_order, visibility FROM categories WHERE visibility = 'public' ORDER BY sort_order, id"
     : "SELECT id, name, sort_order, visibility FROM categories ORDER BY sort_order, id";
   const entrySql = onlyPublic
-    ? "SELECT e.id, e.category_id, e.subcategory, e.title, e.url, e.icon, e.note, e.visibility, e.sort_order, e.reminder_interval_days, e.reminder_mode, e.next_reminder_at, e.last_checked_at FROM entries e JOIN categories c ON c.id = e.category_id WHERE e.visibility = 'public' AND c.visibility = 'public' ORDER BY e.category_id, e.sort_order, e.id"
+    ? "SELECT e.id, e.category_id, e.subcategory, e.title, e.url, e.icon, e.note, e.visibility, e.sort_order, e.reminder_interval_days, e.reminder_mode, e.next_reminder_at, e.last_checked_at FROM entries e JOIN categories c ON c.id = e.category_id WHERE e.visibility = 'public' AND c.visibility = 'public' AND e.subcategory IS NOT NULL AND TRIM(e.subcategory) <> '' ORDER BY e.category_id, e.sort_order, e.id"
     : "SELECT id, category_id, subcategory, title, url, icon, note, private_note, visibility, sort_order, reminder_interval_days, reminder_mode, next_reminder_at, last_checked_at FROM entries ORDER BY category_id, sort_order, id";
   const subcategorySql = onlyPublic
     ? "SELECT s.id, s.category_id, s.name, s.sort_order FROM subcategories s JOIN categories c ON c.id = s.category_id JOIN entries e ON e.category_id = s.category_id AND e.subcategory = s.name WHERE c.visibility = 'public' AND e.visibility = 'public' GROUP BY s.id, s.category_id, s.name, s.sort_order ORDER BY s.category_id, s.sort_order, s.id"
