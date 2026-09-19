@@ -314,12 +314,11 @@ function categoryTools(category: Category | undefined, subcategory: Subcategory 
     <div><span class="toolbar-label">正在管理</span><strong>${escape(category.name)}</strong><span class="visibility ${category.visibility}">${category.visibility === "public" ? "公开" : "私密"}</span></div>
     <div class="toolbar-actions">
       ${actionButton("添加站点", "new-entry", undefined, "", "primary-button")}
-      <div class="batch-toolbar">${actionButton("选择当前分组", "select-visible")}${actionButton("取消选择", "clear-selection")}<span id="selected-count" aria-live="polite">已选 ${selectedEntries.size} 项</span>${actionButton("批量整理", "open-batch", undefined, selectedEntries.size ? "" : "disabled", "primary-button")}</div>
+      <div class="batch-toolbar">${actionButton(allVisibleSelected() ? "取消全选" : "全选", "toggle-select-visible", undefined, visibleEntries().length ? "" : "disabled")}<span id="selected-count" aria-live="polite">已选 ${selectedEntries.size} 项</span>${actionButton("批量整理", "open-batch", undefined, selectedEntries.size ? "" : "disabled", "primary-button")}</div>
       ${actionButton("新建分类", "new-category")}
       ${actionButton("新建子分类", "new-subcategory")}
-      ${subcategory ? actionButton("编辑子分类", "edit-subcategory", subcategory.id) + moveButtons("subcategory", subcategory.id) : ""}
+      ${subcategory ? actionButton("编辑子分类", "edit-subcategory", subcategory.id) : ""}
       ${actionButton("编辑分类", "edit-category", category.id)}
-      ${moveButtons("category", category.id)}
       ${actionButton("删除分类", "delete-category", category.id, "", "danger-control")}
     </div>
   </div>`;
@@ -379,7 +378,7 @@ function modalShell(title: string, content: string): string {
 
 function categoryForm(): string {
   const category = state.editingCategory;
-  return modalShell(category ? "编辑分类" : "新建分类", `<form id="category-form" class="stack-form"><label>分类名称<input name="name" required maxlength="80" value="${escape(category?.name)}" autofocus /></label><label>访客可见性<select name="visibility"><option value="private" ${category?.visibility !== "public" ? "selected" : ""}>私密</option><option value="public" ${category?.visibility === "public" ? "selected" : ""}>公开</option></select></label><p class="form-hint">只有公开分类及其中的公开站点会出现在访客页。</p><div class="form-actions"><button class="primary-button" type="submit">${category ? "保存分类" : "创建分类"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
+  return modalShell(category ? "编辑分类" : "新建分类", `<form id="category-form" class="stack-form">${category ? `<div class="form-actions group-order">${moveButtons("category", category.id)}</div>` : ""}<label>分类名称<input name="name" required maxlength="80" value="${escape(category?.name)}" autofocus /></label><label>访客可见性<select name="visibility"><option value="private" ${category?.visibility !== "public" ? "selected" : ""}>私密</option><option value="public" ${category?.visibility === "public" ? "selected" : ""}>公开</option></select></label><p class="form-hint">只有公开分类及其中的公开站点会出现在访客页。</p><div class="form-actions"><button class="primary-button" type="submit">${category ? "保存分类" : "创建分类"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
 }
 
 function subcategoryOptions(categoryId: number | undefined, selected: string | null | undefined): string {
@@ -457,7 +456,7 @@ function entryForm(categories: Category[]): string {
 
 function subcategoryForm(): string {
   const subcategory = state.editingSubcategory;
-  return modalShell(subcategory ? "编辑子分类" : "新建子分类", `<form id="subcategory-form" class="stack-form"><label>子分类名称<input name="name" required maxlength="80" value="${escape(subcategory?.name)}" autofocus /></label>${subcategory ? "<p class=\"form-hint\">修改名称会同步更新该子分类下站点的归属。</p>" : ""}<div class="form-actions"><button class="primary-button" type="submit">${subcategory ? "保存子分类" : "创建子分类"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
+  return modalShell(subcategory ? "编辑子分类" : "新建子分类", `<form id="subcategory-form" class="stack-form">${subcategory ? `<div class="form-actions group-order">${moveButtons("subcategory", subcategory.id)}</div>` : ""}<label>子分类名称<input name="name" required maxlength="80" value="${escape(subcategory?.name)}" autofocus /></label>${subcategory ? "<p class=\"form-hint\">修改名称会同步更新该子分类下站点的归属。</p>" : ""}<div class="form-actions"><button class="primary-button" type="submit">${subcategory ? "保存子分类" : "创建子分类"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
 }
 
 function remindersModal(): string {
@@ -779,18 +778,32 @@ async function moveItem(button: HTMLButtonElement, kind: DraggedItem["kind"], id
   (buttons.find((candidate) => candidate.dataset.direction === button.dataset.direction) ?? buttons[0])?.focus();
 }
 
-async function moveSubcategory(button: HTMLButtonElement, id: number) {
-  const categoryId = state.selectedCategory;
-  const ids = state.navigation?.subcategories.filter((item) => item.categoryId === categoryId).map((item) => item.id) ?? [];
+async function moveGroup(button: HTMLButtonElement, kind: "category" | "subcategory", id: number) {
+  const navigation = state.navigation;
+  if (!navigation) return;
+  const categoryId = state.editingSubcategory?.categoryId ?? state.selectedCategory;
+  const items = kind === "category" ? navigation.categories : navigation.subcategories.filter((item) => item.categoryId === categoryId);
+  const ids = items.map((item) => item.id);
   const index = ids.indexOf(id);
   const target = index + (button.dataset.direction === "previous" ? -1 : 1);
   if (index < 0 || target < 0 || target >= ids.length || !beginMutation(button)) return;
   [ids[index], ids[target]] = [ids[target], ids[index]];
   try {
-    await api("/api/admin/subcategories/reorder", { method: "POST", body: JSON.stringify({ categoryId, ids }) });
-    await renderAdmin();
-    notice("子分类排序已保存。");
-    app.querySelector<HTMLButtonElement>(`[data-action="move-subcategory"][data-id="${id}"]:not(:disabled)`)?.focus();
+    await api(`/api/admin/${kind === "category" ? "categories" : "subcategories"}/reorder`, { method: "POST", body: JSON.stringify({ categoryId, ids }) });
+    const positions = new Map(ids.map((itemId, order) => [itemId, order + 1]));
+    for (const item of items) item.sortOrder = positions.get(item.id)!;
+    if (kind === "category") navigation.categories.sort((a, b) => a.sortOrder - b.sortOrder);
+    else navigation.subcategories.sort((a, b) => a.categoryId - b.categoryId || a.sortOrder - b.sortOrder);
+    // Update only the order controls so unsaved form fields and their dirty state survive.
+    const controls = app.querySelector(".group-order");
+    if (controls) {
+      controls.innerHTML = moveButtons(kind, id);
+      controls.querySelectorAll<HTMLButtonElement>("[data-action]").forEach((node) => node.addEventListener("click", () => void handleAdminAction(node)));
+    }
+    notice("排序已保存。");
+    const nextFocus = controls?.querySelector<HTMLButtonElement>(`[data-direction="${button.dataset.direction}"]:not(:disabled)`)
+      ?? controls?.querySelector<HTMLButtonElement>("button:not(:disabled)");
+    nextFocus?.focus();
   } catch (caught) { notice(messageOf(caught), "error"); }
   finally { endMutation(button); }
 }
@@ -1075,11 +1088,22 @@ function batchForm(): string {
     <div class="form-actions"><button type="submit" class="primary-button">确认批量修改</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
 }
 
+function visibleEntries(): Entry[] {
+  return state.navigation?.entries.filter((entry) => entry.categoryId === state.selectedCategory && matchesSubcategory(entry, state.selectedSubcategory)) ?? [];
+}
+
+function allVisibleSelected(): boolean {
+  const entries = visibleEntries();
+  return entries.length > 0 && entries.every((entry) => selectedEntries.has(entry.id));
+}
+
 function bindBatchEvents() {
   app.querySelectorAll<HTMLInputElement>("[data-select-entry]").forEach((input) => input.addEventListener("change", () => {
     const id = Number(input.dataset.selectEntry);
     if (input.checked && selectedEntries.size >= 50) { input.checked = false; notice("每次最多选择 50 项。", "error"); return; }
     if (input.checked) selectedEntries.add(id); else selectedEntries.delete(id);
+    const toggle = app.querySelector<HTMLButtonElement>('[data-action="toggle-select-visible"]');
+    if (toggle) toggle.textContent = allVisibleSelected() ? "取消全选" : "全选";
     const counter = app.querySelector("#selected-count");
     if (counter) counter.textContent = `已选 ${selectedEntries.size} 项`;
     const button = app.querySelector<HTMLButtonElement>('[data-action="open-batch"]');
@@ -1318,23 +1342,25 @@ async function handleAdminAction(node: HTMLButtonElement) {
     await handleFeedbackAction(node, action, id);
     return;
   }
-  if (["select-visible", "clear-selection", "open-batch"].includes(action)) {
+  if (["toggle-select-visible", "open-batch"].includes(action)) {
     if (action === "open-batch") { if (selectedEntries.size) { state.modal = "batch"; renderAdminView(); } return; }
-    selectedEntries.clear();
-    if (action === "select-visible") {
-      const entries = state.navigation?.entries.filter((entry) => entry.categoryId === state.selectedCategory && matchesSubcategory(entry, state.selectedSubcategory)) ?? [];
-      if (entries.length > 50) { notice("每次最多选择 50 项，请逐项选择。", "error"); }
-      else entries.forEach((entry) => selectedEntries.add(entry.id));
+    const entries = visibleEntries();
+    if (allVisibleSelected()) entries.forEach((entry) => selectedEntries.delete(entry.id));
+    else {
+      const ids = new Set([...selectedEntries, ...entries.map((entry) => entry.id)]);
+      if (ids.size > 50) { notice("每次最多选择 50 项，请逐项选择。", "error"); return; }
+      entries.forEach((entry) => selectedEntries.add(entry.id));
     }
     renderAdminView();
+    app.querySelector<HTMLButtonElement>('[data-action="toggle-select-visible"]')?.focus();
     return;
   }
-  if (action === "move-subcategory") {
-    await moveSubcategory(node, id);
+  if (action === "move-subcategory" || action === "move-category") {
+    await moveGroup(node, action === "move-category" ? "category" : "subcategory", id);
     return;
   }
-  if (action === "move-entry" || action === "move-category") {
-    await moveItem(node, action === "move-entry" ? "entry" : "category", id);
+  if (action === "move-entry") {
+    await moveItem(node, "entry", id);
     return;
   }
   if (action === "logout") {
