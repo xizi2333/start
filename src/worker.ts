@@ -253,9 +253,9 @@ function orderedIds(value: unknown): number[] | null {
   return new Set(normalized).size === normalized.length ? normalized : null;
 }
 
-async function saveOrder(env: Env, table: "categories" | "entries", ids: number[], categoryId?: number): Promise<Response> {
-  const query = table === "entries"
-    ? env.DB.prepare("SELECT id FROM entries WHERE category_id = ? ORDER BY sort_order, id").bind(categoryId)
+export async function saveOrder(env: Env, table: "categories" | "entries" | "subcategories", ids: number[], categoryId?: number): Promise<Response> {
+  const query = table !== "categories"
+    ? env.DB.prepare(`SELECT id FROM ${table} WHERE category_id = ? ORDER BY sort_order, id`).bind(categoryId)
     : env.DB.prepare("SELECT id FROM categories ORDER BY sort_order, id");
   const current = await query.all<DbRow>();
   const existing = current.results.map((row) => Number(row.id));
@@ -347,11 +347,11 @@ async function adminApi(request: Request, env: Env, path: string): Promise<Respo
     const ids = orderedIds((await body(request))?.ids);
     return ids ? saveOrder(env, "categories", ids) : error("排序信息无效。", 400);
   }
-  if (path === "/api/admin/entries/reorder" && request.method === "POST") {
+  if ((path === "/api/admin/entries/reorder" || path === "/api/admin/subcategories/reorder") && request.method === "POST") {
     const payload = await body(request);
     const categoryId = integer(payload?.categoryId, 1, Number.MAX_SAFE_INTEGER);
     const ids = orderedIds(payload?.ids);
-    return categoryId && ids ? saveOrder(env, "entries", ids, categoryId) : error("排序信息无效。", 400);
+    return categoryId && ids ? saveOrder(env, path.includes("/subcategories/") ? "subcategories" : "entries", ids, categoryId) : error("排序信息无效。", 400);
   }
   const subcategoryMatch = path.match(/^\/api\/admin\/subcategories(?:\/(\d+))?$/);
   if (subcategoryMatch) {

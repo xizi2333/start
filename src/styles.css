@@ -100,8 +100,10 @@ input:focus, select:focus, textarea:focus { border-color: #3b82f6; box-shadow: 0
 .manage-toolbar p { margin: 0; color: #61718a; font-size: 13px; }
 .manage-toolbar strong { color: #2a4779; font-size: 14px; }
 .toolbar-label { margin: 0; }
-.toolbar-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
-.toolbar-actions > button { width: 96px; min-height: 36px; flex: 0 0 96px; }
+.toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 7px; min-width: 0; }
+.toolbar-actions > button { height: 36px; min-height: 36px; flex: 0 0 auto; white-space: nowrap; }
+.toolbar-actions #selected-count { white-space: nowrap; font-size: 12px; }
+.manage-toolbar > div:first-child { flex-shrink: 0; }
 .visibility { display: inline-flex; align-items: center; min-height: 22px; border-radius: 999px; padding: 0 8px; font-size: 10px; font-weight: 800; }
 .visibility.public { color: #177352; background: #dff6ea; }
 .visibility.private { color: #63718a; background: #e9eef6; }
@@ -128,8 +130,12 @@ input:focus, select:focus, textarea:focus { border-color: #3b82f6; box-shadow: 0
 .card-note-row.is-split .card-note { text-align: left; }
 .card-note-row.is-split .card-private-note { text-align: right; }
 .card-note.muted { color: #a1adbd; }
-.card-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-top: 1px solid #e2eaf5; background: #f9fbff; }
-.card-controls .visibility { margin-right: auto; }
+.card-controls { display: grid; gap: 6px; padding: 10px 12px; border-top: 1px solid #e2eaf5; background: #f9fbff; }
+.card-controls-meta { display: flex; align-items: center; justify-content: space-between; min-height: 24px; }
+.card-controls-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.card-controls-actions > button { padding: 0 4px; min-width: 0; white-space: nowrap; }
+.nav-card.is-managing { display: flex; flex-direction: column; }
+.nav-card.is-managing .nav-card-link { flex: 1; }
 .card-controls .control-button, .card-controls .danger-control { min-height: 36px; }
 
 .empty-state { grid-column: 1 / -1; min-height: 260px; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 34px; border: 1px dashed #b9cae2; border-radius: 18px; color: #718199; background: #ffffff99; text-align: center; }
@@ -276,9 +282,6 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
   .reminder-item .primary-button { grid-column: 2; justify-self: start; }
 }
 
-@media (min-width: 1020px) {
-  .toolbar-actions { flex-wrap: nowrap; }
-}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
@@ -353,4 +356,7 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
   :root[data-layout="compact"] .navigation-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); }
 }
 
-.manage-toolbar .batch-toolbar { margin: 0; gap: 8px; }
+.manage-toolbar .batch-toolbar { display: contents; }
+@media (max-width: 480px) {
+  .card-controls-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

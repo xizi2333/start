@@ -14,7 +14,7 @@ const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
 function apply() {
   const dark = appearance.theme === "dark" || (appearance.theme === "system" && systemTheme.matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
-  document.documentElement.dataset.layout = appearance.layout;
+  document.documentElement.dataset.layout = /^\/admin(?:\/|$)/.test(location.pathname) ? "cards" : appearance.layout;
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0f172a" : "#f3f6fb");
 }
 

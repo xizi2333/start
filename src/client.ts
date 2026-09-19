@@ -191,7 +191,7 @@ function navigationShell(content: string, admin = false): string {
        <button class="header-link" type="button" data-action="open-feedback">访客留言</button>
        <button class="header-link" type="button" data-action="logout">退出</button>`
     : `<a href="/#visitor-feedback" class="header-link" data-open-feedback>留言建议</a><a href="/admin" class="header-action">管理</a>`;
-  const preferences = `<div class="appearance-controls"><label><span class="sr-only">外观主题</span><select id="theme-preference" aria-label="外观主题">${([["system", "跟随系统"], ["light", "浅色"], ["dark", "深色"]] as const).map(([value, label]) => `<option value="${value}" ${appearance.theme === value ? "selected" : ""}>${label}</option>`).join("")}</select></label><label><span class="sr-only">导航布局</span><select id="layout-preference" aria-label="导航布局"><option value="cards" ${appearance.layout === "cards" ? "selected" : ""}>卡片布局</option><option value="compact" ${appearance.layout === "compact" ? "selected" : ""}>紧凑列表</option></select></label></div>`;
+  const preferences = `<div class="appearance-controls"><label><span class="sr-only">外观主题</span><select id="theme-preference" aria-label="外观主题">${([["system", "跟随系统"], ["light", "浅色"], ["dark", "深色"]] as const).map(([value, label]) => `<option value="${value}" ${appearance.theme === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>${admin ? "" : `<label><span class="sr-only">导航布局</span><select id="layout-preference" aria-label="导航布局"><option value="cards" ${appearance.layout === "cards" ? "selected" : ""}>卡片布局</option><option value="compact" ${appearance.layout === "compact" ? "selected" : ""}>紧凑列表</option></select></label>`}</div>`;
   return `<header class="site-header"><a class="brand" href="/" aria-label="返回导航首页"><span class="brand-mark" aria-hidden="true">◆</span><span>个人导航</span></a><nav aria-label="页面操作">${preferences}${adminTools}</nav></header>${content}`;
 }
 
@@ -236,11 +236,11 @@ function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string
     : `<span class="card-note-row">${meta ? `<span class="card-note">${escape(meta)}</span>` : privateNote ? `<span class="card-private-note">私密：${escape(privateNote)}</span>` : ""}</span>`;
   const controls = managing
     ? `<div class="card-controls" aria-label="${escape(entry.title)} 的管理操作">
-         <span class="visibility ${entry.visibility}">${entry.visibility === "public" ? "公开" : "私密"}</span>
-         <label class="entry-selection"><input type="checkbox" data-select-entry="${entry.id}" aria-label="选择 ${escape(entry.title)}" ${selectedEntries.has(entry.id) ? "checked" : ""} />选择</label>
-         ${actionButton("编辑", "edit-entry", entry.id)}
+         <div class="card-controls-meta"><span class="visibility ${entry.visibility}">${entry.visibility === "public" ? "公开" : "私密"}</span>
+         <label class="entry-selection"><input type="checkbox" data-select-entry="${entry.id}" aria-label="选择 ${escape(entry.title)}" ${selectedEntries.has(entry.id) ? "checked" : ""} />选择</label></div>
+         <div class="card-controls-actions">${actionButton("编辑", "edit-entry", entry.id)}
          ${moveButtons("entry", entry.id)}
-         ${actionButton("删除", "delete-entry", entry.id, "", "danger-control")}
+         ${actionButton("删除", "delete-entry", entry.id, "", "danger-control")}</div>
        </div>`
     : "";
   return `<article class="nav-card ${managing ? "is-managing is-draggable" : ""}"${managing ? ` draggable="true" data-drag-kind="entry" data-drag-id="${entry.id}" data-drag-category-id="${entry.categoryId}"` : ""}>
@@ -317,7 +317,7 @@ function categoryTools(category: Category | undefined, subcategory: Subcategory 
       <div class="batch-toolbar">${actionButton("选择当前分组", "select-visible")}${actionButton("取消选择", "clear-selection")}<span id="selected-count" aria-live="polite">已选 ${selectedEntries.size} 项</span>${actionButton("批量整理", "open-batch", undefined, selectedEntries.size ? "" : "disabled", "primary-button")}</div>
       ${actionButton("新建分类", "new-category")}
       ${actionButton("新建子分类", "new-subcategory")}
-      ${subcategory ? actionButton("编辑子分类", "edit-subcategory", subcategory.id) : ""}
+      ${subcategory ? actionButton("编辑子分类", "edit-subcategory", subcategory.id) + moveButtons("subcategory", subcategory.id) : ""}
       ${actionButton("编辑分类", "edit-category", category.id)}
       ${moveButtons("category", category.id)}
       ${actionButton("删除分类", "delete-category", category.id, "", "danger-control")}
@@ -334,7 +334,8 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
   const category = selectedCategory(navigation);
   const categoryEntries = category ? navigation.entries.filter((entry) => entry.categoryId === category.id) : [];
   const subcategories = category ? navigation.subcategories.filter((subcategory) => subcategory.categoryId === category.id) : [];
-  if ((!admin && state.selectedSubcategory === null) || (typeof state.selectedSubcategory === "string" && !subcategories.some((subcategory) => subcategory.name === state.selectedSubcategory))) state.selectedSubcategory = undefined;
+  const ungroupedCount = categoryEntries.filter((entry) => matchesSubcategory(entry, null)).length;
+  if (((!admin || !ungroupedCount) && state.selectedSubcategory === null) || (typeof state.selectedSubcategory === "string" && !subcategories.some((subcategory) => subcategory.name === state.selectedSubcategory))) state.selectedSubcategory = undefined;
   const entries = categoryEntries.filter((entry) => matchesSubcategory(entry, state.selectedSubcategory));
   const activeSubcategory = subcategories.find((subcategory) => subcategory.name === state.selectedSubcategory);
   const empty = category
@@ -344,7 +345,7 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
     ? `<div class="tab-row"><div class="category-tabs" role="tablist" aria-label="导航分类">${navigation.categories.map((item) => `<button type="button" data-category="${item.id}" class="category-tab ${item.id === category?.id ? "active" : ""} ${state.isManaging ? "is-draggable" : ""}" role="tab" aria-selected="${item.id === category?.id}"${state.isManaging ? ` draggable="true" data-drag-kind="category" data-drag-id="${item.id}"` : ""}>${escape(item.name)}<span>${navigation.entries.filter((entry) => entry.categoryId === item.id).length}</span></button>`).join("")}</div></div>`
     : "";
   const subcategoryTabs = category
-    ? `<div class="tab-row subcategory-row"><div class="subcategory-tabs" role="tablist" aria-label="子分类"><button type="button" data-subcategory-filter="all" class="subcategory-tab ${state.selectedSubcategory === undefined ? "active" : ""}" role="tab" aria-selected="${state.selectedSubcategory === undefined}">全部 (${categoryEntries.length})</button>${admin ? `<button type="button" data-subcategory-filter="ungrouped" class="subcategory-tab ${state.selectedSubcategory === null ? "active" : ""}" role="tab" aria-selected="${state.selectedSubcategory === null}">未分组 (${categoryEntries.filter((entry) => matchesSubcategory(entry, null)).length})</button>` : ""}${subcategories.map((subcategory) => `<button type="button" data-subcategory="${escape(subcategory.name)}" class="subcategory-tab ${state.selectedSubcategory === subcategory.name ? "active" : ""}" role="tab" aria-selected="${state.selectedSubcategory === subcategory.name}">${escape(subcategory.name)} (${categoryEntries.filter((entry) => entry.subcategory === subcategory.name).length})</button>`).join("")}</div></div>`
+    ? `<div class="tab-row subcategory-row"><div class="subcategory-tabs" role="tablist" aria-label="子分类"><button type="button" data-subcategory-filter="all" class="subcategory-tab ${state.selectedSubcategory === undefined ? "active" : ""}" role="tab" aria-selected="${state.selectedSubcategory === undefined}">全部 (${categoryEntries.length})</button>${subcategories.map((subcategory) => `<button type="button" data-subcategory="${escape(subcategory.name)}" class="subcategory-tab ${state.selectedSubcategory === subcategory.name ? "active" : ""}" role="tab" aria-selected="${state.selectedSubcategory === subcategory.name}">${escape(subcategory.name)} (${categoryEntries.filter((entry) => entry.subcategory === subcategory.name).length})</button>`).join("")}${admin && ungroupedCount ? `<button type="button" data-subcategory-filter="ungrouped" class="subcategory-tab ${state.selectedSubcategory === null ? "active" : ""}" role="tab" aria-selected="${state.selectedSubcategory === null}">未分组 (${ungroupedCount})</button>` : ""}</div></div>`
     : "";
 
   const content = admin || navigation.categories.length
@@ -755,13 +756,14 @@ function bindNavigationEvents(admin: boolean) {
 
 type DraggedItem = { kind: "category" | "entry"; id: number; categoryId?: number; element: HTMLElement };
 
-function moveButtons(kind: DraggedItem["kind"], id: number): string {
+function moveButtons(kind: DraggedItem["kind"] | "subcategory", id: number): string {
   const items = kind === "category" ? state.navigation?.categories ?? []
+    : kind === "subcategory" ? state.navigation?.subcategories.filter((item) => item.categoryId === state.selectedCategory) ?? []
     : state.navigation?.entries.filter((entry) => entry.categoryId === state.selectedCategory && matchesSubcategory(entry, state.selectedSubcategory)) ?? [];
   const index = items.findIndex((item) => item.id === id);
-  const title = kind === "category" ? "分类" : "站点";
-  return actionButton("前移", `move-${kind}`, id, `data-direction="previous" aria-label="前移${title}" ${index <= 0 ? "disabled" : ""}`)
-    + actionButton("后移", `move-${kind}`, id, `data-direction="next" aria-label="后移${title}" ${index < 0 || index >= items.length - 1 ? "disabled" : ""}`);
+  const title = kind === "category" ? "分类" : kind === "subcategory" ? "子分类" : "站点";
+  return actionButton(kind === "entry" ? "前移" : `${title}前移`, `move-${kind}`, id, `data-direction="previous" aria-label="前移${title}" ${index <= 0 ? "disabled" : ""}`)
+    + actionButton(kind === "entry" ? "后移" : `${title}后移`, `move-${kind}`, id, `data-direction="next" aria-label="后移${title}" ${index < 0 || index >= items.length - 1 ? "disabled" : ""}`);
 }
 
 async function moveItem(button: HTMLButtonElement, kind: DraggedItem["kind"], id: number) {
@@ -775,6 +777,22 @@ async function moveItem(button: HTMLButtonElement, kind: DraggedItem["kind"], id
   await saveDraggedOrder({ kind, id, categoryId: kind === "entry" ? Number(element.dataset.dragCategoryId) : undefined, element });
   const buttons = [...app.querySelectorAll<HTMLButtonElement>(`[data-action="move-${kind}"][data-id="${id}"]:not(:disabled)`)];
   (buttons.find((candidate) => candidate.dataset.direction === button.dataset.direction) ?? buttons[0])?.focus();
+}
+
+async function moveSubcategory(button: HTMLButtonElement, id: number) {
+  const categoryId = state.selectedCategory;
+  const ids = state.navigation?.subcategories.filter((item) => item.categoryId === categoryId).map((item) => item.id) ?? [];
+  const index = ids.indexOf(id);
+  const target = index + (button.dataset.direction === "previous" ? -1 : 1);
+  if (index < 0 || target < 0 || target >= ids.length || !beginMutation(button)) return;
+  [ids[index], ids[target]] = [ids[target], ids[index]];
+  try {
+    await api("/api/admin/subcategories/reorder", { method: "POST", body: JSON.stringify({ categoryId, ids }) });
+    await renderAdmin();
+    notice("子分类排序已保存。");
+    app.querySelector<HTMLButtonElement>(`[data-action="move-subcategory"][data-id="${id}"]:not(:disabled)`)?.focus();
+  } catch (caught) { notice(messageOf(caught), "error"); }
+  finally { endMutation(button); }
 }
 
 function sameOrder(left: number[], right: number[]): boolean {
@@ -1309,6 +1327,10 @@ async function handleAdminAction(node: HTMLButtonElement) {
       else entries.forEach((entry) => selectedEntries.add(entry.id));
     }
     renderAdminView();
+    return;
+  }
+  if (action === "move-subcategory") {
+    await moveSubcategory(node, id);
     return;
   }
   if (action === "move-entry" || action === "move-category") {
