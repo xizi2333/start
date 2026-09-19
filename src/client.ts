@@ -1,4 +1,5 @@
 import "./styles.css";
+import { emojiPool, assignFallbackIcons } from "./icons";
 import { appearance } from "./appearance";
 import { checkInTiming, renewalDate, subscriptionTiming } from "./reminder-display";
 import { matchingEntries } from "./url-matching";
@@ -57,6 +58,8 @@ let reviewingFeedback: VisitorFeedback | null = null;
 const feedbackDraft = { message: "", siteTitle: "", siteUrl: "", website: "" };
 let feedbackOpen = location.hash === "#visitor-feedback";
 let feedbackSuccess = "";
+let fallbackIcons = new Map<number, string>();
+let fallbackSource: Entry[] | undefined;
 const selectedEntries = new Set<number>();
 let mutationPending = false;
 let renderedModal: Modal = null;
@@ -84,6 +87,7 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     event.preventDefault();
     if (emoji) emoji.querySelector<HTMLButtonElement>(".emoji-picker-close")?.click();
+    else if (app.querySelector("#feedback-form")) app.querySelector<HTMLButtonElement>('[data-action="close-modal"]')?.click();
     else closeModal();
   } else if (event.key === "Tab") {
     const elements = focusableElements(dialog);
@@ -213,15 +217,15 @@ function iconFromLink(url: string): string {
 function cardIcon(entry: Entry): string {
   const customIcon = entry.icon.trim();
   const imageUrl = /^https?:\/\//i.test(customIcon) ? customIcon : customIcon ? "" : iconFromLink(entry.url);
-  if (imageUrl) return `<span class="card-icon"><img src="${escape(imageUrl)}" data-fallback="${escape(Array.from(entry.title.trim())[0] || "🔗")}" alt="" loading="lazy" referrerpolicy="no-referrer" /></span>`;
-  return `<span class="card-icon" aria-hidden="true">${escape(customIcon)}</span>`;
+  if (imageUrl) return `<span class="card-icon"><img src="${escape(imageUrl)}" data-fallback="${escape(fallbackIcons.get(entry.id) || "🔗")}" alt="" loading="lazy" referrerpolicy="no-referrer" /></span>`;
+  return `<span class="card-icon" aria-hidden="true">${escape(decodeLegacyEmoji(customIcon) || fallbackIcons.get(entry.id) || "🔗")}</span>`;
 }
 
 function reminderIcon(entry: Entry): string {
   const customIcon = entry.icon.trim();
   const imageUrl = /^https?:\/\//i.test(customIcon) ? customIcon : customIcon ? "" : iconFromLink(entry.url);
-  if (imageUrl) return `<img src="${escape(imageUrl)}" data-fallback="${escape(Array.from(entry.title.trim())[0] || "🔗")}" alt="" loading="lazy" referrerpolicy="no-referrer" />`;
-  return escape(decodeLegacyEmoji(customIcon));
+  if (imageUrl) return `<img src="${escape(imageUrl)}" data-fallback="${escape(fallbackIcons.get(entry.id) || "🔗")}" alt="" loading="lazy" referrerpolicy="no-referrer" />`;
+  return escape(decodeLegacyEmoji(customIcon) || fallbackIcons.get(entry.id) || "🔗");
 }
 
 function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string {
@@ -310,6 +314,7 @@ function categoryTools(category: Category | undefined, subcategory: Subcategory 
     <div><span class="toolbar-label">正在管理</span><strong>${escape(category.name)}</strong><span class="visibility ${category.visibility}">${category.visibility === "public" ? "公开" : "私密"}</span></div>
     <div class="toolbar-actions">
       ${actionButton("添加站点", "new-entry", undefined, "", "primary-button")}
+      <div class="batch-toolbar">${actionButton("选择当前分组", "select-visible")}${actionButton("取消选择", "clear-selection")}<span id="selected-count" aria-live="polite">已选 ${selectedEntries.size} 项</span>${actionButton("批量整理", "open-batch", undefined, selectedEntries.size ? "" : "disabled", "primary-button")}</div>
       ${actionButton("新建分类", "new-category")}
       ${actionButton("新建子分类", "new-subcategory")}
       ${subcategory ? actionButton("编辑子分类", "edit-subcategory", subcategory.id) : ""}
@@ -321,6 +326,10 @@ function categoryTools(category: Category | undefined, subcategory: Subcategory 
 }
 
 function navigationPage(navigation: NavigationPayload, admin: boolean): string {
+  if (fallbackSource !== navigation.entries) {
+    fallbackSource = navigation.entries;
+    fallbackIcons = assignFallbackIcons(navigation.entries.map((entry) => ({ id: entry.id, icon: decodeLegacyEmoji(entry.icon.trim()) })));
+  }
   navigation = visibleNavigation(navigation, admin);
   const category = selectedCategory(navigation);
   const categoryEntries = category ? navigation.entries.filter((entry) => entry.categoryId === category.id) : [];
@@ -343,7 +352,6 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
       ${categoryTabs}
       ${subcategoryTabs}
       ${admin ? categoryTools(category, activeSubcategory) : ""}
-      ${admin && state.isManaging ? `<div class="batch-toolbar">${actionButton("选择当前分组", "select-visible")}${actionButton("取消选择", "clear-selection")}<span id="selected-count" aria-live="polite">已选 ${selectedEntries.size} 项</span>${actionButton("批量整理", "open-batch", undefined, selectedEntries.size ? "" : "disabled", "primary-button")}</div>` : ""}
       <div class="navigation-grid">${entries.length ? entries.map((entry) => card(entry, state.isManaging, admin)).join("") : admin ? empty : ""}</div>
     </section>`
     : "";
@@ -359,9 +367,8 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
       ${internalSearchPanel(navigation, admin)}
     </section>
     ${content}
-    ${admin ? "" : feedbackForm()}
   </main>
-  ${admin ? modal() : ""}
+  ${admin ? modal() : feedbackOpen ? feedbackForm() : ""}
   `, admin);
 }
 
@@ -379,7 +386,7 @@ function subcategoryOptions(categoryId: number | undefined, selected: string | n
   return `<option value="" ${!selected ? "selected" : ""}>不选择子分类</option>${subcategories.map((subcategory) => `<option value="${escape(subcategory.name)}" ${subcategory.name === selected ? "selected" : ""}>${escape(subcategory.name)}</option>`).join("")}`;
 }
 
-const newEmojiOptions = ["🌐", "📱", "💻", "🖥️", "⌨️", "🖱️", "📷", "🎁", "🧩", "🗂️", "📊", "💰", "🏠", "✈️", "🍀", "🌱", "🌈", "🐳", "🐱", "🐶", "🦊", "☕", "🍜", "🍎", "🌙", "☀️", "❤️", "✅", "📌", "🔗", "🪄", "🛰️", "🧪", "🔬", "🧰", "🗃️", "📖", "🎯", "🏆", "🧷", "📍", "🗒️", "📁", "🧾", "🪙", "💳", "📈", "📉", "🗓️", "⏰", "🧑‍💻", "🤖", "👾", "🕹️", "🎧", "🎤", "📺", "🧯", "🛡️", "🔧", "🔨", "🪴", "🌻", "🍕", "🍰", "🍵", "🧃"];
+const newEmojiOptions = emojiPool;
 const emojiPageSize = 32;
 const windows1252Bytes = new Map<string, number>([
   ["€", 0x80], ["‚", 0x82], ["ƒ", 0x83], ["„", 0x84], ["…", 0x85], ["†", 0x86], ["‡", 0x87], ["ˆ", 0x88], ["‰", 0x89], ["Š", 0x8a], ["‹", 0x8b], ["Œ", 0x8c], ["Ž", 0x8e], ["‘", 0x91], ["’", 0x92], ["“", 0x93], ["”", 0x94], ["•", 0x95], ["–", 0x96], ["—", 0x97], ["˜", 0x98], ["™", 0x99], ["š", 0x9a], ["›", 0x9b], ["œ", 0x9c], ["ž", 0x9e], ["Ÿ", 0x9f],
@@ -424,7 +431,8 @@ function existingEmojiOptions(): { other: string[]; common: string[] } {
 
 function emojiOptions(): string[] {
   const existing = existingEmojiOptions();
-  return [...new Set([...existing.other, ...existing.common, ...newEmojiOptions])];
+  const used = new Set([...existing.other, ...existing.common, ...fallbackIcons.values()]);
+  return [...new Set([...newEmojiOptions.filter((icon) => !used.has(icon)), ...existing.other, ...existing.common, ...newEmojiOptions])];
 }
 
 function iconPreview(icon: string | null | undefined): string {
@@ -1087,19 +1095,24 @@ function bindBatchEvents() {
 }
 
 function feedbackForm(): string {
-  return `<section class="content-section visitor-feedback"><details id="visitor-feedback" ${feedbackOpen ? "open" : ""}><summary>留言与站点建议</summary><form id="feedback-form" class="stack-form"><p class="form-hint">无需登录。可以只留言，也可以附上希望收录的站点。内容仅管理员可见，站点经审核后加入导航。</p><label>留言<textarea name="message" required maxlength="2000" rows="4" placeholder="你的建议、问题或推荐理由…">${escape(feedbackDraft.message)}</textarea></label><div class="form-two"><label>站点名称（选填）<input name="siteTitle" maxlength="120" value="${escape(feedbackDraft.siteTitle)}" /></label><label>站点链接（选填）<input name="siteUrl" type="url" maxlength="2000" placeholder="https://example.com" value="${escape(feedbackDraft.siteUrl)}" /></label></div><p class="form-hint">填写站点名称时请同时附上链接；不填名称时使用域名。请勿填写密码或私密访问令牌。</p><label class="feedback-honeypot" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off" value="" /></label><div class="form-actions"><button class="primary-button" type="submit">提交留言</button></div><p class="feedback-success" role="status">${escape(feedbackSuccess)}</p></form></details></section>`;
+  return modalShell("留言建议", `<form id="feedback-form" class="stack-form"><label>留言<textarea name="message" maxlength="2000" rows="4">${escape(feedbackDraft.message)}</textarea></label><label>站点名称<input name="siteTitle" maxlength="120" value="${escape(feedbackDraft.siteTitle)}" /></label><label>站点链接<input name="siteUrl" type="url" maxlength="2000" value="${escape(feedbackDraft.siteUrl)}" /></label><label class="feedback-honeypot" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off" value="" /></label><div class="form-actions"><button class="primary-button" type="submit">提交</button></div><p class="feedback-success" role="status">${escape(feedbackSuccess)}</p></form>`);
 }
 
 function bindGuestFeedback() {
-  const form = app.querySelector<HTMLFormElement>("#feedback-form");
-  const details = app.querySelector<HTMLDetailsElement>("#visitor-feedback");
-  if (!form || !details) return;
-  details.addEventListener("toggle", () => { feedbackOpen = details.open; });
   app.querySelector("[data-open-feedback]")?.addEventListener("click", (event) => {
-    event.preventDefault(); details.open = true; feedbackOpen = true;
-    details.scrollIntoView({ block: "start" });
-    form.querySelector("textarea")?.focus();
+    event.preventDefault(); feedbackOpen = true; renderPublicView();
   });
+  const form = app.querySelector<HTMLFormElement>("#feedback-form");
+  if (!form) return;
+  app.querySelector('[data-action="close-modal"]')?.addEventListener("click", () => {
+    if (mutationPending) return;
+    feedbackOpen = false; renderPublicView();
+    app.querySelector<HTMLElement>("[data-open-feedback]")?.focus();
+  });
+  for (const element of app.children) {
+    if (element instanceof HTMLElement && !element.classList.contains("modal-backdrop")) element.inert = true;
+  }
+  form.querySelector("textarea")?.focus();
   form.addEventListener("input", () => {
     const values = new FormData(form);
     for (const key of Object.keys(feedbackDraft) as Array<keyof typeof feedbackDraft>) feedbackDraft[key] = String(values.get(key) ?? "");
@@ -1112,7 +1125,7 @@ function bindGuestFeedback() {
     try {
       await api("/api/public/feedback", { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(form))) });
       Object.keys(feedbackDraft).forEach((key) => feedbackDraft[key as keyof typeof feedbackDraft] = "");
-      feedbackSuccess = "留言已提交，感谢你的建议。管理员会逐条查看。";
+      feedbackSuccess = "已提交。";
       form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea").forEach((input) => { input.value = ""; });
       form.querySelector("[role='status']")!.textContent = feedbackSuccess;
     } catch (caught) { notice(messageOf(caught), "error"); }
@@ -1121,7 +1134,7 @@ function bindGuestFeedback() {
 }
 
 function feedbackInboxModal(): string {
-  return modalShell("访客留言", `<div class="feedback-inbox"><p>待处理 ${inbox.total} 条${inbox.total > inbox.items.length ? `，当前展示最早 ${inbox.items.length} 条` : ""}。留言内容不会自动公开。</p>${actionButton("刷新列表", "open-feedback")}${inbox.items.length ? inbox.items.map((item) => `<article class="feedback-item"><time>${escape(new Date(item.createdAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }))}（北京时间）</time><p class="feedback-message">${escape(item.message)}</p>${item.siteUrl ? `<p><strong>${escape(item.siteTitle)}</strong></p><a href="${escape(item.siteUrl)}" target="_blank" rel="noopener noreferrer">${escape(item.siteUrl)}</a>` : `<p class="form-hint">仅留言，未附站点</p>`}<div class="form-actions">${item.siteUrl ? actionButton("审核并加入", "approve-feedback", item.id, "", "primary-button") : actionButton("标记已读", "read-feedback", item.id, "", "primary-button")}${actionButton("忽略", "ignore-feedback", item.id)}</div></article>`).join("") : `<p class="form-hint">${inbox.total ? "当前这批已处理，请刷新列表加载其余留言。" : "暂无待处理留言。"}</p>`}</div>`);
+  return modalShell("访客留言", `<div class="feedback-inbox"><p>待处理 ${inbox.total} 条${inbox.total > inbox.items.length ? `，当前展示最早 ${inbox.items.length} 条` : ""}。留言内容不会自动公开。</p>${actionButton("刷新列表", "open-feedback")}${inbox.items.length ? inbox.items.map((item) => `<article class="feedback-item"><time>${escape(new Date(item.createdAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }))}（北京时间）</time><p class="feedback-message">${escape(item.message)}</p>${item.siteTitle ? `<p><strong>${escape(item.siteTitle)}</strong></p>` : ""}${item.siteUrl ? `<a href="${escape(item.siteUrl)}" target="_blank" rel="noopener noreferrer">${escape(item.siteUrl)}</a>` : ""}<div class="form-actions">${item.siteUrl || item.siteTitle ? actionButton("审核并加入", "approve-feedback", item.id, "", "primary-button") : actionButton("标记已读", "read-feedback", item.id, "", "primary-button")}${actionButton("忽略", "ignore-feedback", item.id)}</div></article>`).join("") : `<p class="form-hint">${inbox.total ? "当前这批已处理，请刷新列表加载其余留言。" : "暂无待处理留言。"}</p>`}</div>`);
 }
 
 function feedbackApprovalForm(): string {
@@ -1139,7 +1152,7 @@ function removeReviewedFeedback(id: number) {
 async function handleFeedbackAction(node: HTMLButtonElement, action: string, id: number) {
   if (action === "approve-feedback") {
     reviewingFeedback = inbox.items.find((item) => item.id === id) ?? null;
-    if (!reviewingFeedback?.siteUrl) return;
+    if (!reviewingFeedback || (!reviewingFeedback.siteUrl && !reviewingFeedback.siteTitle)) return;
     state.editingEntry = null;
     state.modal = "feedback-approve";
     renderAdminView();

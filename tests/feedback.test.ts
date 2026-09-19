@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { feedbackValues, reviewFeedback, submitFeedback } from "../src/feedback";
 import worker, { type Env } from "../src/worker";
 
-function environment(options: { status?: string; site?: string | null; admitted?: boolean; category?: boolean; subcategory?: boolean; inserted?: number } = {}) {
+function environment(options: { status?: string; siteTitle?: string; site?: string | null; admitted?: boolean; category?: boolean; subcategory?: boolean; inserted?: number } = {}) {
   const calls: Array<{ sql: string; values: unknown[] }> = [];
   const env = { SESSION_TOKEN_PEPPER: "test-feedback-pepper", DB: {
     prepare(sql: string) {
@@ -10,7 +10,7 @@ function environment(options: { status?: string; site?: string | null; admitted?
         async first() {
           calls.push(this);
           if (sql.includes("RETURNING count")) return options.admitted === false ? null : { count: 1 };
-          if (sql.includes("FROM visitor_feedback")) return { id: 1, status: options.status ?? "pending", site_url: options.site === undefined ? "https://example.com" : options.site };
+          if (sql.includes("FROM visitor_feedback")) return { id: 1, site_title: options.siteTitle, status: options.status ?? "pending", site_url: options.site === undefined ? "https://example.com" : options.site };
           if (sql.includes("FROM subcategories")) return options.subcategory === false ? null : { id: 1 };
           if (sql.includes("FROM categories")) return options.category === false ? null : { id: 1 };
           return null;
@@ -29,11 +29,26 @@ const approval = { action: "approve", title: "推荐站点", url: "https://examp
 describe("访客留言", () => {
   it("允许纯留言和可选站点，链接单独填写时补充域名标题", () => {
     expect(feedbackValues({ message: " 建议增加工具分类 " })).toEqual({ message: "建议增加工具分类", siteTitle: null, siteUrl: null });
+    expect(feedbackValues({ siteTitle: "示例" })).toEqual({ message: "", siteTitle: "示例", siteUrl: null });
+    expect(feedbackValues({ siteUrl: "https://example.com" })).toEqual({ message: "", siteTitle: "example.com", siteUrl: "https://example.com/" });
     expect(feedbackValues({ message: "推荐", siteUrl: "https://example.com" })?.siteTitle).toBe("example.com");
     expect(feedbackValues({ message: "推荐", siteTitle: "示例", siteUrl: "https://example.com" })?.siteTitle).toBe("示例");
   });
-  it("拒绝空留言、超长输入、只有站名、非 HTTP URL 及带凭据的 URL", () => {
-    for (const payload of [{ message: " " }, { message: "x".repeat(2001) }, { message: "x", siteTitle: "无链接" }, { message: "x", siteUrl: "javascript:alert(1)" }, { message: "x", siteUrl: "https://user:password@example.com" }]) expect(feedbackValues(payload)).toBeNull();
+  it("接受三个字段的任意非空组合", () => {
+    for (let mask = 1; mask < 8; mask++) {
+      expect(feedbackValues({ message: mask & 1 ? "留言" : "", siteTitle: mask & 2 ? "站名" : "", siteUrl: mask & 4 ? "https://example.com" : "" })).not.toBeNull();
+    }
+    expect(feedbackValues({})).toBeNull();
+    expect(feedbackValues({ message: " ", siteTitle: " ", siteUrl: " " })).toBeNull();
+  });
+  it("仅站名的建议可以由管理员补全链接再批准", async () => {
+    const { env } = environment({ site: null, siteTitle: "示例" });
+    expect((await reviewFeedback(env, 1, { ...approval, url: "" })).status).toBe(400);
+    expect((await reviewFeedback(env, 1, approval)).status).toBe(200);
+    expect(env.DB.batch).toHaveBeenCalledTimes(1);
+  });
+  it("拒绝空留言、超长输入、非 HTTP URL 及带凭据的 URL", () => {
+    for (const payload of [{ message: " " }, { message: "x".repeat(2001) }, { message: "x", siteUrl: "javascript:alert(1)" }, { message: "x", siteUrl: "https://user:password@example.com" }]) expect(feedbackValues(payload)).toBeNull();
   });
   it("提交后只保存留言，不直接创建导航，来源地址仅保存哈希", async () => {
     const { env, calls } = environment();

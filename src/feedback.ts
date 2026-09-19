@@ -23,13 +23,16 @@ function httpUrl(value: unknown): string | null {
 }
 
 export function feedbackValues(payload: Record<string, unknown>) {
-  const message = trimmed(payload.message, 2000);
+  const rawMessage = payload.message ?? "";
   const rawTitle = payload.siteTitle ?? "";
   const rawUrl = payload.siteUrl ?? "";
-  if (!message || typeof rawTitle !== "string" || typeof rawUrl !== "string" || rawTitle.trim().length > 120) return null;
+  if (typeof rawMessage !== "string" || typeof rawTitle !== "string" || typeof rawUrl !== "string") return null;
+  const message = rawMessage.trim();
+  if (message.length > 2000 || rawTitle.trim().length > 120) return null;
   const siteUrl = rawUrl.trim() ? httpUrl(rawUrl) : null;
-  if ((rawUrl.trim() && !siteUrl) || (rawTitle.trim() && !siteUrl)) return null;
-  const siteTitle = siteUrl ? rawTitle.trim() || new URL(siteUrl).hostname : null;
+  if (rawUrl.trim() && !siteUrl) return null;
+  const siteTitle = rawTitle.trim() || (siteUrl ? new URL(siteUrl).hostname : null);
+  if (!message && !siteTitle && !siteUrl) return null;
   return { message, siteTitle, siteUrl };
 }
 
@@ -66,7 +69,7 @@ export async function submitFeedback(request: Request, env: FeedbackEnv): Promis
   const payload = await readPayload(request);
   if (!payload) return failure("留言格式无效或内容过长。");
   const values = feedbackValues(payload);
-  if (!values) return failure("请填写 1 至 2000 字留言；附带站点时需提供有效的 HTTP(S) 链接，名称最多 120 字。");
+  if (!values) return failure("留言、站点名称、站点链接至少填写一项；留言最多 2000 字，名称最多 120 字，链接须为有效的 HTTP(S) 地址。");
   // Silently accept bot-filled honeypots without storing the submission.
   if (payload.website) return json({ ok: true }, 201);
   try {
@@ -99,7 +102,7 @@ export async function feedbackInbox(env: FeedbackEnv): Promise<Response> {
 export async function reviewFeedback(env: FeedbackEnv, id: number, payload: Record<string, unknown>): Promise<Response> {
   if (!Number.isSafeInteger(id) || id <= 0) return failure("留言编号无效。");
   try {
-    const feedback = await env.DB.prepare("SELECT id, site_url, status FROM visitor_feedback WHERE id = ?").bind(id).first<Row>();
+    const feedback = await env.DB.prepare("SELECT id, site_title, site_url, status FROM visitor_feedback WHERE id = ?").bind(id).first<Row>();
     if (!feedback) return failure("留言不存在。", 404);
     if (feedback.status !== "pending") return failure("该留言已处理，请刷新列表。", 409);
     const now = Date.now();
@@ -109,7 +112,7 @@ export async function reviewFeedback(env: FeedbackEnv, id: number, payload: Reco
         .bind(payload.action === "ignore" ? "ignored" : "read", now, id).run();
       return Number(result.meta.changes) ? json({ ok: true }) : failure("该留言已处理，请刷新列表。", 409);
     }
-    if (payload.action !== "approve" || !feedback.site_url) return failure("此留言没有待加入的站点。");
+    if (payload.action !== "approve" || (!feedback.site_url && !feedback.site_title)) return failure("此留言没有待加入的站点。");
     const title = trimmed(payload.title, 120);
     const url = httpUrl(payload.url);
     const categoryId = Number(payload.categoryId);
