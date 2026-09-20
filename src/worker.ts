@@ -6,11 +6,13 @@ import { textdiskAdmin, textdiskShare } from "./textdisk";
 import { feedbackInbox, reviewFeedback, submitFeedback } from "./feedback";
 import { backup } from "./bookmarks";
 import { navigationRevision, receiveTransfer } from "./bookmark-storage";
+import { imageAdmin, imagePage, imageShare, type ImageBucket } from "./image-library";
 import type { Category, Entry, NavigationPayload, Reminder, ReminderMode, Subcategory, SubscriptionListPayload, Visibility } from "./shared";
 // @ts-ignore Hono JSX is bundled by Wrangler and is intentionally outside the TypeScript app types.
 import { createConverterApp } from "./sublink/app/createApp.jsx";
 
 export interface Env extends AuthConfig {
+  IMAGES_BUCKET?: ImageBucket;
   DB: D1Database;
   ASSETS: Fetcher;
   RESEND_API_KEY?: string;
@@ -430,6 +432,9 @@ async function api(request: Request, env: Env, path: string): Promise<Response> 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === "/api/admin/images" || url.pathname.startsWith("/api/admin/images/")) return imageAdmin(request, env);
+    if (["/admin/images", "/admin/images/", "/admin/images/index.html"].includes(url.pathname)) return imagePage(request, env);
+    if (url.pathname === "/images" || url.pathname.startsWith("/images/")) return imageShare(request, env);
     if (url.pathname === "/admin/textdisk" || url.pathname === "/admin/textdisk/" || url.pathname === "/admin/textdisk/index.html") return textdiskAdmin(request, env);
     if (url.pathname === "/textdisk" || url.pathname.startsWith("/textdisk/")) return textdiskShare(request, env);
     if (url.pathname === "/sublink" || url.pathname.startsWith("/sublink/")) return converterApp.fetch(request, env, ctx);

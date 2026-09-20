@@ -21,6 +21,10 @@
 		"not_found_handling": "single-page-application",
 		"run_worker_first": [
 			"/api/*",
+			"/admin/images",
+			"/admin/images/*",
+			"/images",
+			"/images/*",
 			"/sublink",
 			"/sublink/*",
 			"/admin/textdisk",
@@ -35,6 +39,12 @@
 			"database_name": "start",
 			"database_id": "d2824ae2-04e6-420d-a5cc-7aa566d90c31",
 			"migrations_dir": "migrations"
+		}
+	],
+	"r2_buckets": [
+		{
+			"binding": "IMAGES_BUCKET",
+			"bucket_name": "start-images"
 		}
 	],
 	"routes": [
