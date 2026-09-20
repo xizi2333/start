@@ -179,7 +179,7 @@ node .\node_modules\wrangler\bin\wrangler.js d1 migrations apply start --local
 npm.cmd run dev:worker
 ```
 
-`npm.cmd run dev:worker` 会先构建前端，再启动 Wrangler 本地 Worker。只运行 `npm.cmd run dev` 只会启动 Vite 前端开发服务，不包含完整的 Worker API 和 D1 行为。
+`npm.cmd run dev:worker` 会先构建前端，再启动 Wrangler 本地 Worker，完整预览请打开其输出的本地地址（默认 `http://localhost:8787`）。需要前端热更新时，再在第二个终端运行 `npm.cmd run dev`；Vite 会将 `/api` 转发到 `http://127.0.0.1:8787`。仅启动 Vite 无法提供 Worker API 和 D1 功能；后端未启动时会显示明确的接口错误，不会把 HTML 首页当作导航数据。
 
 本地 Worker 可通过项目根目录的 `.dev.vars` 读取以下环境变量：
 

@@ -1,4 +1,5 @@
 import "./styles.css";
+import { api } from "./api";
 import { emojiPool, assignFallbackIcons } from "./icons";
 import { appearance } from "./appearance";
 import { checkInTiming, renewalDate, subscriptionTiming } from "./reminder-display";
@@ -117,24 +118,6 @@ app.addEventListener("error", (event) => {
   fallback.setAttribute("aria-hidden", "true");
   image.replaceWith(fallback);
 }, true);
-
-class ApiError extends Error {
-  constructor(message: string) {
-    super(message);
-  }
-}
-
-async function api<T>(url: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetch(url, {
-    ...options,
-    headers: { "content-type": "application/json", ...(options.headers ?? {}) },
-    credentials: "same-origin",
-    cache: "no-store",
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new ApiError(payload.error ?? "请求失败，请稍后重试。");
-  return payload as T;
-}
 
 function escape(value: string | number | null | undefined): string {
   return String(value ?? "").replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[character]!);
