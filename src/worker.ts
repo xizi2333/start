@@ -4,6 +4,8 @@ import { isOverdue, nextReminderAfterCheckIn } from "./reminders";
 import { loadSubscriptions, subscriptionReminderDate, subscriptionStorageMissing } from "./subscription-reminders";
 import { textdiskAdmin, textdiskShare } from "./textdisk";
 import { feedbackInbox, reviewFeedback, submitFeedback } from "./feedback";
+import { backup } from "./bookmarks";
+import { navigationRevision, receiveTransfer } from "./bookmark-storage";
 import type { Category, Entry, NavigationPayload, Reminder, ReminderMode, Subcategory, SubscriptionListPayload, Visibility } from "./shared";
 // @ts-ignore Hono JSX is bundled by Wrangler and is intentionally outside the TypeScript app types.
 import { createConverterApp } from "./sublink/app/createApp.jsx";
@@ -305,6 +307,11 @@ async function adminApi(request: Request, env: Env, path: string): Promise<Respo
   if (request.method !== "GET") { const originError = assertSameOrigin(request); if (originError) return originError; }
   if (path === "/api/admin/me" && request.method === "GET") return json({ email: user.username });
   if (path === "/api/admin/navigation" && request.method === "GET") return json(await allNavigation(env, false));
+  if (path === "/api/admin/navigation/backup" && request.method === "GET") {
+    const navigation = await allNavigation(env, false);
+    return json({ backup: backup(navigation), revision: await navigationRevision(navigation) });
+  }
+  if (path === "/api/admin/navigation/restore" && request.method === "POST") return receiveTransfer(request, env.DB, await allNavigation(env, false));
   if (path === "/api/admin/feedback" && request.method === "GET") return feedbackInbox(env);
   const feedbackMatch = path.match(/^\/api\/admin\/feedback\/(\d+)$/);
   if (feedbackMatch && request.method === "POST") return reviewFeedback(env, Number(feedbackMatch[1]), (await body(request)) ?? {});

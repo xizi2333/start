@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>书签浏览器回归检查</title>
+<link rel="stylesheet" href="/src/styles.css">
+<main style="padding:16px"><h1>书签浏览器回归检查</h1><p id="checks"></p>
+<button id="sample-html">选择测试 HTML</button><button id="sample-json">选择测试 JSON</button><p id="writes">写入次数：0</p>
+<section class="modal-card" style="margin:16px auto"><h2>导入与备份</h2><div id="ui"></div></section></main>
+<script type="module">
+import { backup, exportHtml, importHtml, planMerge, validateBackup } from '/src/bookmarks.ts';
+import { transferMarkup, bindTransfer } from '/src/bookmark-ui.ts';
+const html = '<DL><p><DT><H3>Tools &amp; more</H3><DL><p><DT><A HREF="https://example.com">Root</A><DT><H3>Dev</H3><DL><p><DT><H3>Deep</H3><DL><p><DT><A HREF="https://example.com/docs?a=1&amp;b=2">Docs &lt;test&gt;</A><DT><A HREF="javascript:alert(1)">Bad</A></DL><p></DL><p><DT><H3>Other</H3><DL><p><DT><A HREF="https://other.example">Other</A></DL><p></DL><p></DL><p>';
+try {
+  const parsed = importHtml(html);
+  const assert = (condition, label) => { if (!condition) throw new Error(label); };
+  assert(parsed.invalid === 1, 'invalid URL'); assert(parsed.flattened === 1, 'deep folders');
+  assert(JSON.stringify(parsed.navigation.entries.map(e => e.subcategory)) === JSON.stringify([null, 'Dev / Deep', 'Other']), 'folder nesting');
+  assert(parsed.navigation.entries[1].url === 'https://example.com/docs?a=1&b=2', 'entities');
+  assert(JSON.stringify(importHtml(exportHtml(parsed.navigation, true)).navigation) === JSON.stringify(parsed.navigation), 'HTML roundtrip');
+  assert(parsed.navigation.entries.every(e => e.visibility === 'private'), 'private default');
+  document.querySelector('#checks').textContent = 'PASS：嵌套文件夹、深层路径合并、实体转义、非法链接、HTML 往返、默认私密（6 项）';
+} catch (error) { document.querySelector('#checks').textContent = 'FAIL: ' + error.message; throw error; }
+let navigation = {categories: [], subcategories: [], entries: []}, writes = 0;
+document.querySelector('#ui').innerHTML = transferMarkup();
+bindTransfer(async (path, options) => {
+  if (path.endsWith('/backup')) return {backup: backup(navigation), revision: String(writes)};
+  const payload = JSON.parse(options.body);
+  if (payload.revision !== String(writes)) throw new Error('stale preview');
+  const incoming = validateBackup(payload.backup);
+  navigation = payload.mode === 'replace' ? incoming : planMerge(navigation, incoming, payload.keepDuplicates).result;
+  document.querySelector('#writes').textContent = `写入次数：${++writes}`;
+  return {imported: incoming.entries.length};
+}, async () => {});
+for (const kind of ['html', 'json']) document.querySelector('#sample-' + kind).onclick = () => {
+  const transfer = new DataTransfer();
+  transfer.items.add(new File([kind === 'html' ? html : JSON.stringify(backup(importHtml(html).navigation))], 'sample.' + kind, {type: kind === 'html' ? 'text/html' : 'application/json'}));
+  const input = document.querySelector('#transfer-file'); input.files = transfer.files; input.dispatchEvent(new Event('change'));
+};
+</script></html>

@@ -7,8 +7,9 @@ import { matchesSubcategory, mergeVisibleOrder, visibleNavigation, type Subcateg
 import type { Category, Entry, NavigationPayload, Reminder, ReminderSettings, Subcategory, Subscription, SubscriptionListPayload, FeedbackInbox, VisitorFeedback } from "./shared";
 
 const app = document.querySelector<HTMLElement>("#app")!;
+let transferUi: typeof import("./bookmark-ui") | undefined;
 
-type Modal = "feedback" | "feedback-approve" | "batch" | "category" | "entry" | "subcategory" | "reminders" | "reminder-settings" | "reminder-hub" | "subscriptions" | "subscription" | null;
+type Modal = "transfer" | "feedback" | "feedback-approve" | "batch" | "category" | "entry" | "subcategory" | "reminders" | "reminder-settings" | "reminder-hub" | "subscriptions" | "subscription" | null;
 const searchEngines = {
   internal: { label: "站内", url: "" },
   google: { label: "谷歌", url: "https://www.google.com/search?q=" },
@@ -189,6 +190,7 @@ function navigationShell(content: string, admin = false): string {
          <button class="header-action ${state.isManaging ? "is-active" : ""}" type="button" data-action="toggle-manage">${state.isManaging ? "完成管理" : "管理"}</button>
          <button class="header-reminder" type="button" data-action="open-reminder-hub">提醒${reminderCount() ? `<span>${reminderCount()}</span>` : ""}</button>
        <button class="header-link" type="button" data-action="open-feedback">访客留言</button>
+       <button class="header-link" type="button" data-action="open-transfer">导入与备份</button>
        <button class="header-link" type="button" data-action="logout">退出</button>`
     : `<a href="/#visitor-feedback" class="header-link" data-open-feedback>留言建议</a><a href="/admin" class="header-action">管理</a>`;
   const preferences = `<div class="appearance-controls"><label><span class="sr-only">外观主题</span><select id="theme-preference" aria-label="外观主题">${([["system", "跟随系统"], ["light", "浅色"], ["dark", "深色"]] as const).map(([value, label]) => `<option value="${value}" ${appearance.theme === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>${admin ? "" : `<label><span class="sr-only">导航布局</span><select id="layout-preference" aria-label="导航布局"><option value="cards" ${appearance.layout === "cards" ? "selected" : ""}>卡片布局</option><option value="compact" ${appearance.layout === "compact" ? "selected" : ""}>紧凑列表</option></select></label>`}</div>`;
@@ -576,6 +578,7 @@ function subscriptionForm(): string {
 }
 
 function modal(): string {
+  if (state.modal === "transfer") return modalShell("导入与备份", transferUi!.transferMarkup());
   if (state.modal === "feedback") return feedbackInboxModal();
   if (state.modal === "feedback-approve") return feedbackApprovalForm();
   if (state.modal === "batch") return batchForm();
@@ -1236,6 +1239,7 @@ function bindFeedbackApproval() {
 }
 
 function bindAdminEvents() {
+  transferUi?.bindTransfer(api, async () => { state.modal = null; selectedEntries.clear(); await renderAdmin(); notice("导航数据已导入。"); });
   bindFeedbackApproval();
   bindBatchEvents();
   app.querySelector<HTMLInputElement>("#entry-url")?.addEventListener("input", refreshDuplicateHint);
@@ -1337,6 +1341,13 @@ function bindAdminEvents() {
 
 async function handleAdminAction(node: HTMLButtonElement) {
   const action = node.dataset.action ?? "";
+  if (action === "open-transfer") {
+    if (!beginMutation(node, "加载中…")) return;
+    try { transferUi ??= await import("./bookmark-ui"); state.modal = "transfer"; renderAdminView(); }
+    catch (caught) { notice(messageOf(caught), "error"); }
+    finally { endMutation(node); }
+    return;
+  }
   const id = Number(node.dataset.id);
   if (["open-feedback", "approve-feedback", "ignore-feedback", "read-feedback"].includes(action)) {
     await handleFeedbackAction(node, action, id);

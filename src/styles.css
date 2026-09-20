@@ -360,3 +360,12 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 @media (max-width: 480px) {
   .card-controls-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* Manual bookmark transfer stays inside the existing admin dialog. */
+.transfer-check { display: flex !important; align-items: center; gap: 8px; }
+.transfer-check input { width: auto; flex: 0 0 auto; }
+.transfer-rows { max-height: 300px; overflow: auto; margin: 12px 0; }
+.transfer-rows table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.transfer-rows th, .transfer-rows td { padding: 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border, #d9e4f3); overflow-wrap: anywhere; }
+.modal-card:has(#transfer-panel) { width: min(100%, 700px); }
+.transfer-rows small { display: block; max-width: 280px; }
+#transfer-summary > * { margin-bottom: 12px; }
