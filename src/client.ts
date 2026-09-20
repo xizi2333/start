@@ -174,6 +174,7 @@ function navigationShell(content: string, admin = false): string {
          <button class="header-reminder" type="button" data-action="open-reminder-hub">提醒${reminderCount() ? `<span>${reminderCount()}</span>` : ""}</button>
        <button class="header-link" type="button" data-action="open-feedback">访客留言</button>
        <button class="header-link" type="button" data-action="open-transfer">导入与备份</button>
+       <a class="header-link" href="/admin/images/">图床</a>
        <button class="header-link" type="button" data-action="logout">退出</button>`
     : `<a href="/#visitor-feedback" class="header-link" data-open-feedback>留言建议</a><a href="/admin" class="header-action">管理</a>`;
   const preferences = `<div class="appearance-controls"><label><span class="sr-only">外观主题</span><select id="theme-preference" aria-label="外观主题">${([["system", "跟随系统"], ["light", "浅色"], ["dark", "深色"]] as const).map(([value, label]) => `<option value="${value}" ${appearance.theme === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>${admin ? "" : `<label><span class="sr-only">导航布局</span><select id="layout-preference" aria-label="导航布局"><option value="cards" ${appearance.layout === "cards" ? "selected" : ""}>卡片布局</option><option value="compact" ${appearance.layout === "compact" ? "selected" : ""}>紧凑列表</option></select></label>`}</div>`;
@@ -428,7 +429,7 @@ function iconPreview(icon: string | null | undefined): string {
 }
 
 function iconPicker(icon: string | null | undefined): string {
-  return `<div class="icon-picker"><input id="entry-icon" name="icon" type="hidden" value="${escape(icon)}" /><div id="entry-icon-preview" class="icon-picker-preview" aria-live="polite">${iconPreview(icon)}</div><div class="icon-picker-actions"><button class="icon-picker-button" type="button" data-icon-action="find" title="根据链接自动获取图标" aria-label="自动获取图标">🪄</button><button class="icon-picker-button" type="button" data-icon-action="emoji" title="选择 Emoji 图标" aria-label="选择 Emoji 图标">☺</button></div></div>`;
+  return `<div class="icon-picker"><input id="entry-icon" name="icon" type="hidden" value="${escape(icon)}" /><div id="entry-icon-preview" class="icon-picker-preview" aria-live="polite">${iconPreview(icon)}</div><div class="icon-picker-actions"><button class="icon-picker-button" type="button" data-icon-action="find" title="根据链接自动获取图标" aria-label="自动获取图标">🪄</button><button class="icon-picker-button" type="button" data-icon-action="emoji" title="选择 Emoji 图标" aria-label="选择 Emoji 图标">☺</button><button class="icon-picker-button" type="button" data-icon-action="library" title="从图床选择图标" aria-label="从图床选择图标">▧</button></div></div>`;
 }
 
 function entryForm(categories: Category[]): string {
@@ -667,7 +668,7 @@ function renderLogin() {
     try {
       await api("/api/auth/login", { method: "POST", body: JSON.stringify({ password: form.get("password") }) });
       const next = new URLSearchParams(location.search).get("next");
-      window.location.replace(next === "/admin/textdisk/" ? next : "/admin");
+      window.location.replace(next === "/admin/textdisk/" || next === "/admin/images/" ? next : "/admin");
     } catch (caught) {
       notice(messageOf(caught), "error");
       if (submitButton) {
@@ -1021,6 +1022,11 @@ function openEmojiPicker() {
 }
 
 function bindIconPicker() {
+  app.querySelector<HTMLButtonElement>("[data-icon-action='library']")?.addEventListener("click", async event => {
+    const button=event.currentTarget as HTMLButtonElement;button.disabled=true;
+    try { const {openImagePicker}=await import("./image-picker");openImagePicker(setEntryIcon,button); }
+    catch(caught){notice(messageOf(caught),"error");}finally{button.disabled=false;}
+  });
   app.querySelector<HTMLButtonElement>("[data-icon-action='emoji']")?.addEventListener("click", () => {
     openEmojiPicker();
   });

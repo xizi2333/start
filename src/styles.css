@@ -369,3 +369,9 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 .modal-card:has(#transfer-panel) { width: min(100%, 700px); }
 .transfer-rows small { display: block; max-width: 280px; }
 #transfer-summary > * { margin-bottom: 12px; }
+.hosted-icon-search { display: flex; gap: 8px; }
+.hosted-icon-search input { min-width: 0; flex: 1; }
+.hosted-icon-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; max-height: 320px; overflow: auto; }
+.hosted-icon-choice { display: grid; justify-items: center; gap: 6px; padding: 8px; background: transparent; color: inherit; border: 1px solid #d9e4f3; border-radius: 8px; min-width: 0; }
+.hosted-icon-choice img { width: 48px; height: 48px; object-fit: contain; }
+.hosted-icon-choice span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }

@@ -159,7 +159,7 @@ export async function imageShare(request: Request, env: ImageEnv): Promise<Respo
   const missing=()=>new Response("Not Found",{status:404,headers:{"cache-control":"no-store"}});
   if (!["GET","HEAD"].includes(request.method)) return missing();
   const match=new URL(request.url).pathname.match(/^\/images\/([a-f0-9]{32})\/([a-f0-9]{32})$/); if (!match || !env.IMAGES_BUCKET) return missing();
-  try { const row=await rowById(env,match[1]); return row && row.share_token===match[2] && row.state==="ready" ? imageResponse(request,env,row) : missing(); }
+  try { const row=await rowById(env,match[1]); return row && row.share_token===match[2] && row.state==="ready" ? await imageResponse(request,env,row) : missing(); }
   catch { return missing(); }
 }
 export async function imagePage(request: Request, env: ImageEnv): Promise<Response> {
