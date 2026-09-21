@@ -44,7 +44,7 @@
 	"r2_buckets": [
 		{
 			"binding": "IMAGES_BUCKET",
-			"bucket_name": "start-images"
+			"bucket_name": "images"
 		}
 	],
 	"routes": [

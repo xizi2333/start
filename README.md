@@ -329,13 +329,13 @@ node .\node_modules\wrangler\bin\wrangler.js deploy
 
 **如果 Git 推送会触发自动部署，请先完成前两步。** 以下命令在项目目录执行，需要登录有权限的 Cloudflare 账号。
 
-1. 在 Cloudflare 控制台启用 R2（若要求开通计费，由你自行确认），创建名为 `start-images` 的私有桶；也可执行：
+1. 在 Cloudflare 控制台启用 R2（若要求开通计费，由你自行确认），创建名为 `images` 的私有桶；也可执行：
 
    ```powershell
-   npx.cmd wrangler r2 bucket create start-images
+   npx.cmd wrangler r2 bucket create images
    ```
 
-   `wrangler.jsonc` 已配置绑定 `IMAGES_BUCKET` → `start-images`。使用其他桶名时同步修改 `bucket_name`，绑定名保持不变。**不要开启桶的 r2.dev 公开访问或绑定公开域名**；分享通过本站 Worker 的 `/images/…` 路由检查权限，不需要 S3 密钥。
+   当前 `wrangler.jsonc` 已配置绑定 `IMAGES_BUCKET` → `images`。使用其他桶名时同步修改 `bucket_name`，绑定名保持不变。**不要开启桶的 r2.dev 公开访问或绑定公开域名**；分享通过本站 Worker 的 `/images/…` 路由检查权限，不需要 S3 密钥。
 
 2. 应用 D1 迁移（新表为 `0011_image_library.sql`，不会修改导航数据）：
 
