@@ -1,20 +1,38 @@
 export class ApiError extends Error {}
 
+async function readResponse(url: string, options: RequestInit): Promise<{ response: Response; text: string }> {
+  const attempts = (options.method ?? "GET").toUpperCase() === "GET" ? 2 : 1;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    let response: Response | undefined;
+    try {
+      response = await fetch(url, {
+        ...options,
+        headers: { "content-type": "application/json", ...(options.headers ?? {}) },
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      return { response, text: await response.text() };
+    } catch (caught) {
+      if (options.signal?.aborted || (caught instanceof Error && caught.name === "AbortError")) throw caught;
+      if (attempt + 1 < attempts && (!response || response.ok)) continue;
+      throw new ApiError(response
+        ? `${url}（HTTP ${response.status}）响应正文读取失败，可能是传输中断或解码失败，请重试。`
+        : `${url} 请求未能完成，请检查网络连接后重试。`);
+    }
+  }
+  throw new ApiError(`${url} 请求未能完成。`);
+}
+
 // TypeScript generics do not validate data returned by a server at runtime.
 export async function api<T>(url: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetch(url, {
-    ...options,
-    headers: { "content-type": "application/json", ...(options.headers ?? {}) },
-    credentials: "same-origin",
-    cache: "no-store",
-  });
+  const { response, text } = await readResponse(url, options);
   const context = `${url}（HTTP ${response.status}）`;
   const type = response.headers.get("content-type") ?? "";
   if (!/^application\/(?:[\w.-]+\+)?json\b/i.test(type)) {
     throw new ApiError(`${context} 未返回 JSON 数据。请检查 Worker API 是否启动、API 路由或代理是否正确；仅启动 Vite 无法提供后台接口。`);
   }
   let payload: unknown;
-  try { payload = await response.json(); }
+  try { payload = JSON.parse(text); }
   catch { throw new ApiError(`${context} 返回的 JSON 无法解析，请重试并检查接口响应。`); }
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new ApiError(`${context} 返回的数据格式无效。`);
   const data = payload as Record<string, unknown>;

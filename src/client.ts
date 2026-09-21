@@ -64,6 +64,7 @@ let fallbackIcons = new Map<number, string>();
 let fallbackSource: Entry[] | undefined;
 const selectedEntries = new Set<number>();
 let mutationPending = false;
+let reminderLoadError = "";
 let renderedModal: Modal = null;
 let modalFormSnapshot = "";
 let modalReturnFocus: { action: string; id?: string } | null = null;
@@ -506,6 +507,7 @@ function currentReminders(): Reminder[] {
 }
 
 function reminderCount(): number {
+  if (reminderLoadError) return 0;
   return currentReminders().length + state.subscriptions.filter((subscription) => subscriptionTiming(subscription).due).length;
 }
 
@@ -562,6 +564,9 @@ function subscriptionForm(): string {
 }
 
 function modal(): string {
+  if (reminderLoadError && ["reminders", "reminder-settings", "reminder-hub", "subscriptions", "subscription"].includes(state.modal ?? "")) {
+    return modalShell("提醒暂时无法加载", `<p role="alert">${escape(reminderLoadError)}</p><p>导航管理仍可正常使用。</p><button type="button" class="primary-button" data-action="retry-reminders">重新加载提醒</button>`);
+  }
   if (state.modal === "transfer") return modalShell("导入与备份", transferUi!.transferMarkup());
   if (state.modal === "feedback") return feedbackInboxModal();
   if (state.modal === "feedback-approve") return feedbackApprovalForm();
@@ -625,19 +630,26 @@ async function renderAdmin() {
   try {
     const auth = await api<{ authenticated: boolean }>("/api/auth/me", { headers: {} });
     if (!auth.authenticated) return renderLogin();
-    const [navigation, reminderData, reminderSettings, subscriptionData] = await Promise.all([
+    const [navigationResult, reminderResult, settingsResult, subscriptionResult] = await Promise.allSettled([
       api<NavigationPayload>("/api/admin/navigation", { headers: {} }),
       api<{ reminders: Reminder[] }>("/api/admin/reminders", { headers: {} }),
       api<ReminderSettings>("/api/admin/reminder-settings", { headers: {} }),
       api<SubscriptionListPayload>("/api/admin/subscriptions", { headers: {} }),
     ]);
+    if (navigationResult.status === "rejected") throw navigationResult.reason;
+    const navigation = navigationResult.value;
     state.navigation = navigation;
     for (const id of selectedEntries) if (!navigation.entries.some((entry) => entry.id === id)) selectedEntries.delete(id);
-    state.reminders = reminderData.reminders;
-    state.reminderSettings = reminderSettings;
-    state.subscriptions = subscriptionData.subscriptions;
-    state.subscriptionStorageReady = subscriptionData.storageReady;
+    const failures = [reminderResult, settingsResult, subscriptionResult].filter(result => result.status === "rejected");
+    reminderLoadError = failures.map(result => messageOf((result as PromiseRejectedResult).reason)).join("；");
+    if (reminderResult.status === "fulfilled") state.reminders = reminderResult.value.reminders;
+    if (settingsResult.status === "fulfilled") state.reminderSettings = settingsResult.value;
+    if (subscriptionResult.status === "fulfilled") {
+      state.subscriptions = subscriptionResult.value.subscriptions;
+      state.subscriptionStorageReady = subscriptionResult.value.storageReady;
+    }
     renderAdminView();
+    if (reminderLoadError) notice("提醒暂时无法加载，导航管理仍可使用。请在提醒中心重试。", "error");
   } catch (caught) {
     renderFailure(caught);
   }
@@ -1330,6 +1342,11 @@ function bindAdminEvents() {
 
 async function handleAdminAction(node: HTMLButtonElement) {
   const action = node.dataset.action ?? "";
+  if (action === "retry-reminders") {
+    if (!beginMutation(node, "加载中…")) return;
+    try { await renderAdmin(); } finally { endMutation(node); }
+    return;
+  }
   if (action === "open-transfer") {
     if (!beginMutation(node, "加载中…")) return;
     try { transferUi ??= await import("./bookmark-ui"); state.modal = "transfer"; renderAdminView(); }

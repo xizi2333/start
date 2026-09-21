@@ -5,6 +5,40 @@ afterEach(() => vi.unstubAllGlobals());
 const respond = (response: Response) => vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
 
 describe("API 响应边界校验", () => {
+  it("GET 正文读取中断时仅重试一次", async () => {
+    const broken = new Response(null, { headers: { "content-type": "application/json" } });
+    vi.spyOn(broken, "text").mockRejectedValue(new TypeError("terminated"));
+    const fetcher = vi.fn().mockResolvedValueOnce(broken).mockResolvedValueOnce(Response.json({ subscriptions: [] }));
+    vi.stubGlobal("fetch", fetcher);
+    expect(await api("/api/admin/subscriptions")).toEqual({ subscriptions: [] });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+  it("持续读取失败与 JSON 格式损坏分别报告，不无限重试", async () => {
+    const broken = new Response(null, { headers: { "content-type": "application/json" } });
+    vi.spyOn(broken, "text").mockRejectedValue(new TypeError("decode failed"));
+    const fetcher = vi.fn().mockResolvedValue(broken); vi.stubGlobal("fetch", fetcher);
+    await expect(api("/api/admin/subscriptions")).rejects.toThrow("响应正文读取失败");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    fetcher.mockClear().mockResolvedValue(new Response("{", { headers: { "content-type": "application/json" } }));
+    await expect(api("/api/admin/subscriptions")).rejects.toThrow("JSON 无法解析");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it("只重试 GET 网络错误，写入和主动取消不重发", async () => {
+    const fetcher = vi.fn().mockRejectedValue(new TypeError("network error")); vi.stubGlobal("fetch", fetcher);
+    await expect(api("/api/admin/subscriptions")).rejects.toThrow("网络连接");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    fetcher.mockClear();
+    await expect(api("/api/admin/subscriptions", { method: "POST", body: "{}" })).rejects.toThrow("网络连接");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    fetcher.mockClear().mockRejectedValue(new DOMException("cancelled", "AbortError"));
+    await expect(api("/api/admin/subscriptions")).rejects.toThrow("cancelled");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it("HTTP 错误不自动重试", async () => {
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ error: "需要登录" }, { status: 401 })); vi.stubGlobal("fetch", fetcher);
+    await expect(api("/api/admin/subscriptions")).rejects.toThrow("需要登录");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
   it("HTTP 200 的 HTML 首页不会被吞成空对象", async () => {
     respond(new Response("<!doctype html><html>首页</html>", { headers: { "content-type": "text/html" } }));
     await expect(api("/api/public/navigation")).rejects.toThrow("/api/public/navigation（HTTP 200） 未返回 JSON");
