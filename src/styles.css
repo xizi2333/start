@@ -165,9 +165,14 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 .reminder-help { position: relative; width: 23px; min-height: 23px; display: grid; place-items: center; border: 1px solid #cbdcf1; border-radius: 50%; padding: 0; color: #416fae; background: #f4f8ff; font-size: 12px; font-weight: 800; line-height: 1; }
 .reminder-help::after { content: attr(data-tooltip); position: absolute; z-index: 4; top: calc(100% + 8px); right: 0; width: 220px; padding: 8px 10px; border-radius: 9px; color: #fff; background: #263b5c; box-shadow: 0 8px 18px #1829422b; font-size: 12px; font-weight: 600; line-height: 1.5; opacity: 0; pointer-events: none; text-align: left; transform: translateY(-3px); transition: opacity .16s ease, transform .16s ease; }
 .reminder-help:hover::after, .reminder-help:focus-visible::after { opacity: 1; transform: translateY(0); }
-.entry-primary-row { grid-template-columns: 250px minmax(150px, 1fr); }
+.entry-primary-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.entry-icon-field { display: grid; gap: 7px; font-size: 13px; font-weight: 600; }
+.theme-toggle { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 1px solid #cbdcf1; border-radius: 11px; color: #396ebf; background: #f4f8ff; cursor: pointer; }
+.theme-toggle:hover { background: #eaf2ff; }
+.theme-toggle:focus-visible { outline: 2px solid #3269d5; outline-offset: 3px; }
+:root[data-theme="dark"] .theme-toggle { color: var(--accent); background: var(--raised); border-color: var(--border); }
 .form-notes textarea { min-height: 72px; }
-.icon-picker { position: relative; display: grid; grid-template-columns: repeat(3, 46px); gap: 6px; }
+.icon-picker { position: relative; display: grid; grid-template-columns: repeat(4, 46px); gap: 8px; align-items: center; }
 .icon-picker-preview { width: 46px; min-height: 46px; display: flex; align-items: center; justify-content: center; overflow: hidden; border: 1px solid #cbd7e9; border-radius: 12px; background: #fbfcff; }
 .icon-picker-preview img { width: 29px; height: 29px; object-fit: contain; }
 .icon-picker-emoji { font-size: 25px; line-height: 1; }

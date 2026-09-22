@@ -1,4 +1,4 @@
-export type ThemePreference = "system" | "light" | "dark";
+export type ThemePreference = "light" | "dark";
 export type LayoutPreference = "cards" | "compact";
 
 function stored(key: string): string | null {
@@ -6,13 +6,22 @@ function stored(key: string): string | null {
 }
 
 export const appearance = {
-  theme: (["system", "light", "dark"].includes(stored("navigation-theme") ?? "") ? stored("navigation-theme") : "system") as ThemePreference,
+  theme: (stored("navigation-theme") === "dark" ? "dark" : "light") as ThemePreference,
   layout: (stored("navigation-layout") === "compact" ? "compact" : "cards") as LayoutPreference,
 };
-const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
+export function themeToggleMarkup() {
+  const label = appearance.theme === "dark" ? "切换到浅色" : "切换到深色";
+  return `<button type="button" class="theme-toggle" data-theme-toggle aria-label="${label}" title="${label}">${themeIcon()}</button>`;
+}
+function themeIcon() {
+  const shape = appearance.theme === "dark"
+    ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>'
+    : '<path d="M20.5 13A8.5 8.5 0 0 1 11 3.5 8.5 8.5 0 1 0 20.5 13Z"/>';
+  return `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shape}</svg>`;
+}
 
 function apply() {
-  const dark = appearance.theme === "dark" || (appearance.theme === "system" && systemTheme.matches);
+  const dark = appearance.theme === "dark";
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   document.documentElement.dataset.layout = /^\/admin(?:\/|$)/.test(location.pathname) ? "cards" : appearance.layout;
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0f172a" : "#f3f6fb");
@@ -23,15 +32,20 @@ export function setAppearance(theme: ThemePreference, layout: LayoutPreference) 
   appearance.layout = layout;
   try { localStorage.setItem("navigation-theme", theme); localStorage.setItem("navigation-layout", layout); } catch { /* Preferences still work for this visit. */ }
   apply();
+  document.querySelectorAll<HTMLButtonElement>("[data-theme-toggle]").forEach(button => {
+    const label = theme === "dark" ? "切换到浅色" : "切换到深色";
+    button.setAttribute("aria-label", label); button.title = label; button.innerHTML = themeIcon();
+  });
 }
 
-systemTheme.addEventListener("change", apply);
+document.addEventListener("click", event => {
+  if ((event.target as Element)?.closest("[data-theme-toggle]")) setAppearance(appearance.theme === "dark" ? "light" : "dark", appearance.layout);
+});
 apply();
 
 // Delegation also covers the login page and does not re-render open forms.
 document.addEventListener("change", (event) => {
   const select = event.target;
   if (!(select instanceof HTMLSelectElement)) return;
-  if (select.id === "theme-preference" && ["system", "light", "dark"].includes(select.value)) setAppearance(select.value as ThemePreference, appearance.layout);
   if (select.id === "layout-preference" && ["cards", "compact"].includes(select.value)) setAppearance(appearance.theme, select.value as LayoutPreference);
 });

@@ -5,6 +5,13 @@ import type { Subscription } from "../src/shared";
 const subscription = (expiresOn: string, extra = {}) => ({ expiresOn, remindBeforeDays: 7, isActive: true, ...extra } as Subscription);
 const now = Date.parse("2026-09-18T12:00:00Z");
 describe("提醒显示", () => {
+  it("按天签到在北京时间当天不算逾期，跨日才显示逾期天数", () => {
+    const due = Date.parse("2026-09-18T00:00:00+08:00");
+    expect(checkInTiming(due, due, "calendar")).toBe("今天待签");
+    expect(checkInTiming(due, Date.parse("2026-09-18T23:59:59+08:00"), "calendar")).toBe("今天待签");
+    expect(checkInTiming(due, Date.parse("2026-09-19T00:00:00+08:00"), "calendar")).toBe("待签到 · 已逾期 1 天");
+    expect(checkInTiming(due, due - 1, "calendar")).toBe("尚未到签到日期");
+  });
   it("北京时间午夜切换日期，不依赖浏览器时区", () => {
     expect(beijingToday(Date.parse("2026-09-18T16:00:00Z"))).toBe("2026-09-19");
   });

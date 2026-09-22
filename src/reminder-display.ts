@@ -1,4 +1,4 @@
-import type { Subscription } from "./shared";
+import type { ReminderMode, Subscription } from "./shared";
 
 export function beijingToday(now = Date.now()): string {
   return new Date(now + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -12,7 +12,12 @@ export function subscriptionTiming(subscription: Subscription, now = Date.now())
   return { label: `还有 ${days} 天到期`, tone: days <= subscription.remindBeforeDays ? "warning" : "active", due: days <= subscription.remindBeforeDays };
 }
 
-export function checkInTiming(nextReminderAt: number, now = Date.now()): string {
+export function checkInTiming(nextReminderAt: number, now = Date.now(), mode: ReminderMode = "elapsed"): string {
+  if (mode === "calendar") {
+    const days = Math.round((Date.parse(beijingToday(now)) - Date.parse(beijingToday(nextReminderAt))) / 86400000);
+    if (days < 0) return "尚未到签到日期";
+    return days === 0 ? "今天待签" : `待签到 · 已逾期 ${days} 天`;
+  }
   const minutes = Math.floor((now - nextReminderAt) / 60000);
   if (minutes < 0) return "尚未到签到时间";
   if (minutes < 60) return minutes ? `待签到 · 已逾期 ${minutes} 分钟` : "现在可以签到";

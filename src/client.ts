@@ -1,7 +1,8 @@
 import "./styles.css";
 import { api } from "./api";
+import { isOverdue } from "./reminders";
 import { emojiPool, assignFallbackIcons } from "./icons";
-import { appearance } from "./appearance";
+import { appearance, themeToggleMarkup } from "./appearance";
 import { checkInTiming, renewalDate, subscriptionTiming } from "./reminder-display";
 import { matchingEntries } from "./url-matching";
 import { matchesSubcategory, mergeVisibleOrder, visibleNavigation, type SubcategoryFilter } from "./navigation";
@@ -175,10 +176,9 @@ function navigationShell(content: string, admin = false): string {
          <button class="header-reminder" type="button" data-action="open-reminder-hub">提醒${reminderCount() ? `<span>${reminderCount()}</span>` : ""}</button>
        <button class="header-link" type="button" data-action="open-feedback">访客留言</button>
        <button class="header-link" type="button" data-action="open-transfer">导入与备份</button>
-       <a class="header-link" href="/admin/images/">图床</a>
        <button class="header-link" type="button" data-action="logout">退出</button>`
     : `<a href="/#visitor-feedback" class="header-link" data-open-feedback>留言建议</a><a href="/admin" class="header-action">管理</a>`;
-  const preferences = `<div class="appearance-controls"><label><span class="sr-only">外观主题</span><select id="theme-preference" aria-label="外观主题">${([["system", "跟随系统"], ["light", "浅色"], ["dark", "深色"]] as const).map(([value, label]) => `<option value="${value}" ${appearance.theme === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>${admin ? "" : `<label><span class="sr-only">导航布局</span><select id="layout-preference" aria-label="导航布局"><option value="cards" ${appearance.layout === "cards" ? "selected" : ""}>卡片布局</option><option value="compact" ${appearance.layout === "compact" ? "selected" : ""}>紧凑列表</option></select></label>`}</div>`;
+  const preferences = `<div class="appearance-controls">${themeToggleMarkup()}${admin ? "" : `<label><span class="sr-only">导航布局</span><select id="layout-preference" aria-label="导航布局"><option value="cards" ${appearance.layout === "cards" ? "selected" : ""}>卡片布局</option><option value="compact" ${appearance.layout === "compact" ? "selected" : ""}>紧凑列表</option></select></label>`}</div>`;
   return `<header class="site-header"><a class="brand" href="/" aria-label="返回导航首页"><span class="brand-mark" aria-hidden="true">◆</span><span>个人导航</span></a><nav aria-label="页面操作">${preferences}${adminTools}</nav></header>${content}`;
 }
 
@@ -438,7 +438,7 @@ function entryForm(categories: Category[]): string {
   const categoryId = entry?.categoryId ?? state.selectedCategory ?? categories[0]?.id;
   const subcategory = entry ? entry.subcategory : state.selectedSubcategory;
   const reminderMode = entry?.reminderMode ?? "calendar";
-  return modalShell(entry ? "编辑站点" : "添加站点", `<form id="entry-form" class="stack-form"><label class="sr-only" for="entry-category">分类</label><select id="entry-category" name="categoryId" required>${categories.map((category) => `<option value="${category.id}" ${category.id === categoryId ? "selected" : ""}>${escape(category.name)}</option>`).join("")}</select><div class="form-two entry-primary-row"><label>站点名称<input name="title" required maxlength="120" value="${escape(entry?.title)}" autofocus /></label><label>图标${iconPicker(entry?.icon)}</label></div><label>链接 URL<input id="entry-url" name="url" required type="url" maxlength="2000" value="${escape(entry?.url)}" aria-describedby="duplicate-hint" /></label><div id="duplicate-hint" class="duplicate-hint" role="status"></div><div class="form-two"><label>子分类<select id="entry-subcategory" name="subcategory">${subcategoryOptions(categoryId, subcategory)}</select></label><label class="reminder-interval-field">签到间隔<span class="reminder-interval-control"><input name="reminderIntervalDays" type="number" min="1" max="3660" value="${escape(entry?.reminderIntervalDays)}" /><select name="reminderMode"><option value="calendar" ${reminderMode === "calendar" ? "selected" : ""}>天</option><option value="elapsed" ${reminderMode === "elapsed" ? "selected" : ""}>小时</option></select><button class="reminder-help" type="button" aria-label="签到间隔说明" data-tooltip="选择“天”时按北京时间自然日计算，次日凌晨 0 点刷新；选择“小时”时，从完成签到起累计满小时后提醒。">?</button></span></label></div><div class="form-two form-notes"><label>公开备注<textarea name="note" maxlength="500" rows="2">${escape(entry?.note)}</textarea></label><label>私密备注<textarea name="privateNote" maxlength="500" rows="2">${escape(entry?.privateNote)}</textarea></label></div><label>访客可见性<select name="visibility"><option value="private" ${entry?.visibility !== "public" ? "selected" : ""}>私密</option><option value="public" ${entry?.visibility === "public" ? "selected" : ""}>公开</option></select></label><div class="form-actions"><button class="primary-button" type="submit">${entry ? "保存站点" : "添加站点"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
+  return modalShell(entry ? "编辑站点" : "添加站点", `<form id="entry-form" class="stack-form"><label class="sr-only" for="entry-category">分类</label><select id="entry-category" name="categoryId" required>${categories.map((category) => `<option value="${category.id}" ${category.id === categoryId ? "selected" : ""}>${escape(category.name)}</option>`).join("")}</select><div class="entry-primary-row"><label>站点名称<input name="title" required maxlength="120" value="${escape(entry?.title)}" autofocus /></label><div class="entry-icon-field"><span>图标</span>${iconPicker(entry?.icon)}</div></div><label>链接 URL<input id="entry-url" name="url" required type="url" maxlength="2000" value="${escape(entry?.url)}" aria-describedby="duplicate-hint" /></label><div id="duplicate-hint" class="duplicate-hint" role="status"></div><div class="form-two"><label>子分类<select id="entry-subcategory" name="subcategory">${subcategoryOptions(categoryId, subcategory)}</select></label><label class="reminder-interval-field">签到间隔<span class="reminder-interval-control"><input name="reminderIntervalDays" type="number" min="1" max="3660" value="${escape(entry?.reminderIntervalDays)}" /><select name="reminderMode"><option value="calendar" ${reminderMode === "calendar" ? "selected" : ""}>天</option><option value="elapsed" ${reminderMode === "elapsed" ? "selected" : ""}>小时</option></select><button class="reminder-help" type="button" aria-label="签到间隔说明" data-tooltip="选择“天”时按北京时间自然日计算，次日凌晨 0 点刷新；选择“小时”时，从完成签到起累计满小时后提醒。">?</button></span></label></div><div class="form-two form-notes"><label>公开备注<textarea name="note" maxlength="500" rows="2">${escape(entry?.note)}</textarea></label><label>私密备注<textarea name="privateNote" maxlength="500" rows="2">${escape(entry?.privateNote)}</textarea></label></div><label>访客可见性<select name="visibility"><option value="private" ${entry?.visibility !== "public" ? "selected" : ""}>私密</option><option value="public" ${entry?.visibility === "public" ? "selected" : ""}>公开</option></select></label><div class="form-actions"><button class="primary-button" type="submit">${entry ? "保存站点" : "添加站点"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
 }
 
 function subcategoryForm(): string {
@@ -449,8 +449,8 @@ function subcategoryForm(): string {
 function remindersModal(): string {
   const content = currentReminders().length
     ? `<div class="reminder-list">${currentReminders().map((reminder) => {
-      const due = reminder.nextReminderAt ? new Date(reminder.nextReminderAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }) : "今天";
-      return `<article class="reminder-item"><span class="reminder-icon">${reminderIcon(reminder)}</span><div><strong>${escape(reminder.title)}</strong><p>${escape(reminder.categoryName)} · ${due}（北京时间）</p><p class="reminder-timing" data-check-in-time="${reminder.nextReminderAt ?? Date.now()}">${checkInTiming(reminder.nextReminderAt ?? Date.now())}</p><a href="${escape(reminder.url)}" target="_blank" rel="noopener noreferrer">打开站点 ↗</a></div>${actionButton("完成签到", "check-in", reminder.id, "", "primary-button compact")}</article>`;
+      const due = reminder.nextReminderAt ? new Date(reminder.nextReminderAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", month: "short", day: "numeric", ...(reminder.reminderMode === "calendar" ? {} : { hour: "2-digit", minute: "2-digit", hour12: false }) }) : "今天";
+      return `<article class="reminder-item"><span class="reminder-icon">${reminderIcon(reminder)}</span><div><strong>${escape(reminder.title)}</strong><p>${escape(reminder.categoryName)} · ${due}（北京时间）</p><p class="reminder-timing" data-check-in-time="${reminder.nextReminderAt ?? Date.now()}" data-check-in-mode="${reminder.reminderMode}">${checkInTiming(reminder.nextReminderAt ?? Date.now(), Date.now(), reminder.reminderMode)}</p><a href="${escape(reminder.url)}" target="_blank" rel="noopener noreferrer">打开站点 ↗</a></div>${actionButton("完成签到", "check-in", reminder.id, "", "primary-button compact")}</article>`;
     }).join("")}</div>`
     : `<div class="reminder-empty"><span aria-hidden="true">✓</span><h3>暂时没有待签到项目</h3></div>`;
   return modalShell("待签到", content);
@@ -463,7 +463,7 @@ function reminderSettingsModal(): string {
     : settings.deliveryConfigured
       ? `<p class="reminder-settings-status is-ready">Resend 发件配置已完成。</p>`
       : `<p class="reminder-settings-status is-warning">收件邮箱可以先保存；配置 Resend API Key 和发件域名后，邮件才会正式发送。</p>`;
-  return modalShell("签到邮件提醒", `<form id="reminder-settings-form" class="stack-form"><p class="reminder-settings-copy">每天北京时间 20:00 检查签到和订阅到期提醒。</p><label>管理员收件邮箱<input name="adminEmail" type="email" required maxlength="254" autocomplete="email" value="${escape(settings.adminEmail)}" autofocus /></label>${status}<p class="form-hint">${escape(emailDeliverySummary())}</p><div class="form-actions"><button class="primary-button" type="submit" ${settings.storageReady ? "" : "disabled"}>保存邮箱</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
+  return modalShell("签到邮件提醒", `<form id="reminder-settings-form" class="stack-form"><p class="reminder-settings-copy">每天北京时间 20:00 检查签到和订阅到期提醒。</p><label>管理员收件邮箱<input name="adminEmail" type="email" required maxlength="254" autocomplete="email" value="${escape(settings.adminEmail)}" autofocus /></label>${status}<div class="form-actions"><button class="primary-button" type="submit" ${settings.storageReady ? "" : "disabled"}>保存邮箱</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
 }
 
 function reminderHubModal(): string {
@@ -492,7 +492,7 @@ function reminderHubModal(): string {
     </article>
     <article class="reminder-hub-item">
       <span class="reminder-icon" aria-hidden="true">✉</span>
-      <div class="reminder-hub-copy"><strong>提醒邮箱</strong><p>${escape(emailSummary)}</p><p>${escape(emailDeliverySummary())}</p></div>
+      <div class="reminder-hub-copy"><strong>提醒邮箱</strong><p>${escape(emailSummary)}</p></div>
       ${actionButton("设置邮箱", "open-reminder-settings", undefined, "", "primary-button compact")}
     </article>
   </div>`);
@@ -502,7 +502,7 @@ function currentReminders(): Reminder[] {
   if (!state.navigation) return state.reminders;
   const navigation = state.navigation;
   return navigation.entries.filter((entry) => entry.nextReminderAt !== null && entry.nextReminderAt <= Date.now())
-    .map((entry) => ({ ...entry, categoryName: navigation.categories.find((category) => category.id === entry.categoryId)?.name ?? "", overdue: true }))
+    .map((entry) => ({ ...entry, categoryName: navigation.categories.find((category) => category.id === entry.categoryId)?.name ?? "", overdue: isOverdue(entry.nextReminderAt, Date.now(), entry.reminderMode) }))
     .sort((a, b) => (a.nextReminderAt ?? 0) - (b.nextReminderAt ?? 0));
 }
 
@@ -511,10 +511,6 @@ function reminderCount(): number {
   return currentReminders().length + state.subscriptions.filter((subscription) => subscriptionTiming(subscription).due).length;
 }
 
-function emailDeliverySummary(): string {
-  const delivery = state.reminderSettings.lastDelivery;
-  return delivery ? `最近提交邮件：${new Date(delivery.sentAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })}（北京时间），${delivery.reminderCount} 项提醒。仅表示邮件服务已接收，不代表已送达。` : "暂无成功发送记录。";
-}
 
 function subscriptionStatus(subscription: Subscription): string {
   const timing = subscriptionTiming(subscription);
@@ -1544,7 +1540,7 @@ window.setInterval(() => {
     element.className = `subscription-status is-${status.tone}`;
   });
   app.querySelectorAll<HTMLElement>("[data-check-in-time]").forEach((element) => {
-    element.textContent = checkInTiming(Number(element.dataset.checkInTime));
+    element.textContent = checkInTiming(Number(element.dataset.checkInTime), Date.now(), element.dataset.checkInMode === "calendar" ? "calendar" : "elapsed");
   });
   const button = app.querySelector<HTMLElement>('[data-action="open-reminder-hub"]');
   if (button) button.innerHTML = `提醒${reminderCount() ? `<span>${reminderCount()}</span>` : ""}`;

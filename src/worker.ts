@@ -321,7 +321,7 @@ async function adminApi(request: Request, env: Env, path: string): Promise<Respo
   if (path === "/api/admin/reminders" && request.method === "GET") {
     const now = Date.now();
     const result = await env.DB.prepare("SELECT e.id, e.category_id, e.subcategory, e.title, e.url, e.icon, e.note, e.visibility, e.sort_order, e.reminder_interval_days, e.reminder_mode, e.next_reminder_at, e.last_checked_at, c.name AS category_name FROM entries e JOIN categories c ON c.id = e.category_id WHERE e.next_reminder_at IS NOT NULL AND e.next_reminder_at <= ? ORDER BY e.next_reminder_at, e.id").bind(now).all<DbRow>();
-    const reminders: Reminder[] = result.results.map((row) => ({ ...entryFromRow(row), categoryName: String(row.category_name), overdue: isOverdue(numberValue(row.next_reminder_at), now) }));
+    const reminders: Reminder[] = result.results.map((row) => ({ ...entryFromRow(row), categoryName: String(row.category_name), overdue: isOverdue(numberValue(row.next_reminder_at), now, row.reminder_mode === "calendar" ? "calendar" : "elapsed") }));
     return json({ reminders });
   }
   if (path === "/api/admin/reminder-settings" && request.method === "GET") return json(await loadReminderSettings(env));

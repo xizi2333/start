@@ -13,6 +13,7 @@ export function nextReminderAfterCheckIn(now: number, intervalDays: number | nul
   return now + intervalDays * HOUR_MS;
 }
 
-export function isOverdue(nextReminderAt: number | null, now = Date.now()): boolean {
+export function isOverdue(nextReminderAt: number | null, now = Date.now(), mode: ReminderMode = "elapsed"): boolean {
+  if (nextReminderAt !== null && mode === "calendar") return Math.floor((now + BEIJING_OFFSET_MS) / DAY_MS) > Math.floor((nextReminderAt + BEIJING_OFFSET_MS) / DAY_MS);
   return nextReminderAt !== null && nextReminderAt <= now;
 }
