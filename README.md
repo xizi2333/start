@@ -1,6 +1,6 @@
 # 个人导航
 
-一个部署在 Cloudflare Workers 上的个人工具站。导航、管理员管理、签到提醒、订阅到期提醒、订阅转换和文本云盘共用一个 Worker；需要持久化的功能使用同一个 D1 数据库，但按功能使用不同的数据表。
+一个部署在 Cloudflare Workers 上的个人工具站。导航、管理员管理、签到提醒、订阅到期提醒和文本云盘共用一个 Worker；需要持久化的功能使用同一个 D1 数据库，但按功能使用不同的数据表。
 
 ## 功能
 
@@ -13,12 +13,11 @@
 - 批量整理：管理模式每次最多选择 50 个站点，支持移动分类/子分类、修改公开或私密状态；切换分组会清空选择。
 - 网址提示：新增和编辑时，忽略协议差异、`www`、默认端口、末尾斜线、常见跟踪参数及参数顺序，提示可能重复的页面；保留业务参数、路径大小写、非默认端口、其他子域名和 hash 路由。同站点不同页面仅作轻提示，不阻止保存，也不会自动修改网址。
 - 提醒状态：按北京时间显示到期倒计时、过期天数，区分到期状态与邮件提醒状态，提供续期日期快捷操作及最近邮件提交记录；邮件服务接收不代表送达。
-- 外观：公开导航和管理页通过太阳/月亮图标切换浅色和深色主题，默认浅色，偏好保存在当前浏览器。公开页支持卡片/紧凑列表，管理页固定卡片布局。独立的文本云盘和订阅转换页面不受此设置影响。
+- 外观：公开导航和管理页通过太阳/月亮图标切换浅色和深色主题，默认浅色，偏好保存在当前浏览器。公开页支持卡片/紧凑列表，管理页固定卡片布局。独立的文本云盘页面不受此设置影响。
 - 访客留言：无需登录，可只留言或可选附上站点。管理员在“访客留言”中逐条标记已读、忽略或审核加入导航，留言本身不公开。
 - 签到提醒：支持按北京时间自然日或按累计小时设置周期。
 - 邮件提醒：由 Cron 每天检查，通过 Resend 发送签到和订阅到期汇总邮件。
 - 订阅提醒：维护少量会员、域名或服务的到期日期；`0` 表示到期当天提醒。
-- 订阅转换：集成到 `/sublink/`，不保存输入内容、不使用 KV、不生成短链接。
 - 文本云盘：提供轻量的文本文件管理与分享能力，复用管理员 Session，数据存储在 D1 的 `textdisk_files` 表中。
 
 ## 页面和接口
@@ -30,18 +29,10 @@
 | `/api/admin/feedback` | 管理员 Session | 待处理留言列表 |
 | `/api/admin/feedback/<id>` | 管理员 Session，同源 POST | 逐条批准、已读或忽略 |
 | `/admin` | 管理员密码 | 导航管理、签到提醒、订阅提醒和提醒邮箱 |
-| `/sublink/` | 无 | 订阅转换页面 |
-| `/sublink/singbox?config=...` | 无 | 输出 Sing-Box JSON |
-| `/sublink/clash?config=...` | 无 | 输出 Clash YAML |
-| `/sublink/surge?config=...` | 无 | 输出 Surge 配置 |
-| `/sublink/xray?config=...` | 无 | 输出 Base64 编码的 Xray 节点内容 |
-| `/sublink/subconverter?...` | 无 | 输出 Subconverter 配置文本 |
 | `/admin/textdisk/` | 管理员 Session | 文本文件管理和编辑 |
 | `/textdisk/<Token>/<路径>/<文件名>` | Token | 公开读取已分享的文本文件 |
 
 `/admin/textdisk/` 直接访问时，如果当前没有 Session，会跳转到 `/admin` 登录；登录成功后返回文本云盘页面。导航管理和文本云盘使用同一套管理员密码和 Session。
-
-订阅转换页面和接口是无状态的：配置只在当前请求中处理，不写入 D1，也不绑定 `SUBLINK_KV`。自定义路由规则只随转换请求提交，不保存到服务器。
 
 ## 访客留言与站点审核
 
@@ -125,22 +116,6 @@ Resend 发件域名的 DNS 记录按 Resend 控制台说明添加到 Cloudflare�
 - 文本云盘不使用 KV，也不需要单独部署 Pages 前端。
 
 文本云盘管理页面由当前 Worker 的 Workers Assets 提供，公开分享内容由 Worker 路由直接读取。
-
-## 订阅转换
-
-订阅转换页面位于 `/sublink/`，前端和接口都由当前 Worker 提供。服务不提供服务器配置持久化、KV 或短链接功能。
-
-支持的主要输出接口：
-
-```text
-/sublink/singbox?config=<订阅内容或链接>
-/sublink/clash?config=<订阅内容或链接>
-/sublink/surge?config=<订阅内容或链接>
-/sublink/xray?config=<订阅内容或链接>
-/sublink/subconverter?selectedRules=balanced
-```
-
-转换输入通过 URL 查询参数提交，单次配置输入上限为 `32,000` 个字符。输入为远程订阅链接时，Worker 会在请求过程中拉取内容；请注意 URL 查询参数可能被浏览器、代理或日志系统记录，不要提交不适合公开处理的敏感链接。
 
 ## 数据库和迁移
 
@@ -246,7 +221,7 @@ node .\node_modules\wrangler\bin\wrangler.js deploy
 - 静态资源绑定：`ASSETS`
 - D1 绑定：`DB`
 - Cron：`0 12 * * *`
-- 订阅转换、文本云盘和 API 路径优先交由 Worker 处理
+- 文本云盘和 API 路径优先交由 Worker 处理
 
 如果使用 Cloudflare Workers Builds，可以让生产分支构建并部署；数据库迁移仍应单独执行并检查结果。
 
@@ -257,9 +232,8 @@ node .\node_modules\wrangler\bin\wrangler.js deploy
 3. 打开提醒中心，确认签到提醒、订阅提醒和提醒邮箱状态正常。
 4. 直接打开 `/admin/textdisk/`，确认未登录时跳转 `/admin`，登录后返回文本云盘。
 5. 新建一个文本文件并保存，确认 D1 中 `textdisk_files` 有对应记录。
-6. 打开 `/sublink/`，确认转换页面可以加载，并验证转换接口可正常响应。
-7. 在 Cloudflare Triggers 中确认 Cron 为 `0 12 * * *`。
-8. 邮件功能启用后，在 Resend 中查看发送状态。
+6. 在 Cloudflare Triggers 中确认 Cron 为 `0 12 * * *`。
+7. 邮件功能启用后，在 Resend 中查看发送状态。
 
 ## 故障排查
 
@@ -291,7 +265,6 @@ node .\node_modules\wrangler\bin\wrangler.js deploy
 | `src/email-reminders.ts` | Resend 邮件提醒 |
 | `src/subscription-reminders.ts` | 订阅到期日期和提醒查询 |
 | `src/textdisk.ts` | 文本云盘 D1 操作和分享接口 |
-| `src/sublink/` | 集成的订阅转换页面、解析器和输出构建器 |
 | `index.html` | Vite 导航页入口 |
 | `public/admin/textdisk/index.html` | 实际部署的文本云盘前端 |
 | `public/navigation-icon.svg` | 导航页和文本云盘使用的品牌图标 |
@@ -355,7 +328,3 @@ node .\node_modules\wrangler\bin\wrangler.js deploy
 没有 R2 绑定或 D1 表时，图床会提示具体配置步骤，导航和文本云盘仍独立使用。不要对 `/images/*` 或 `/api/admin/images*` 配置忽略源站头的强制缓存规则：图片使用 `Cache-Control: no-store`，每次读取检查 D1 权限，换取及时撤销能力，会产生相应的 Worker/D1/R2 请求。列表每页 40 张且懒加载，普通图片预览读取原图，大图较多时仍会增加传输和浏览器解码开销；站点图标建议用“生成图标”上传。
 
 图床不包含在导航 JSON 备份中，完整备份需同时保存 R2 对象和 D1 的 `image_library` 表；恢复其中一个无法独立恢复图床。当前不提供图床自动备份或迁移工具。
-
-## 第三方代码说明
-
-`src/sublink/` 中保留了原项目的 `LICENSE` 文件。重新分发该模块或其衍生成果时，请一并保留原许可证和版权声明；第三方字体、图标、规则数据和依赖也应遵循各自的许可条款。
