@@ -2,7 +2,7 @@ import "./styles.css";
 import { api } from "./api";
 import { isOverdue } from "./reminders";
 import { emojiPool, assignFallbackIcons } from "./icons";
-import { appearance, themeToggleMarkup } from "./appearance";
+import { layoutToggleMarkup, themeToggleMarkup } from "./appearance";
 import { checkInTiming, renewalDate, subscriptionTiming } from "./reminder-display";
 import { matchingEntries } from "./url-matching";
 import { matchesSubcategory, mergeVisibleOrder, visibleNavigation, type SubcategoryFilter } from "./navigation";
@@ -178,7 +178,7 @@ function navigationShell(content: string, admin = false): string {
        <button class="header-link" type="button" data-action="open-transfer">导入与备份</button>
        <button class="header-link" type="button" data-action="logout">退出</button>`
     : `<a href="/#visitor-feedback" class="header-link" data-open-feedback>留言建议</a><a href="/admin" class="header-action">管理</a>`;
-  const preferences = `<div class="appearance-controls">${themeToggleMarkup()}${admin ? "" : `<label><span class="sr-only">导航布局</span><select id="layout-preference" aria-label="导航布局"><option value="cards" ${appearance.layout === "cards" ? "selected" : ""}>卡片布局</option><option value="compact" ${appearance.layout === "compact" ? "selected" : ""}>紧凑列表</option></select></label>`}</div>`;
+  const preferences = `<div class="appearance-controls">${themeToggleMarkup()}${admin ? "" : layoutToggleMarkup()}</div>`;
   return `<header class="site-header"><a class="brand" href="/" aria-label="返回导航首页"><span class="brand-mark" aria-hidden="true">◆</span><span>个人导航</span></a><nav aria-label="页面操作">${preferences}${adminTools}</nav></header>${content}`;
 }
 

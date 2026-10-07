@@ -20,6 +20,17 @@ function themeIcon() {
   return `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shape}</svg>`;
 }
 
+export function layoutToggleMarkup() {
+  const label = appearance.layout === "compact" ? "切换到卡片布局" : "切换到紧凑列表";
+  return `<button type="button" class="layout-toggle" data-layout-toggle aria-label="${label}" title="${label}">${layoutIcon()}</button>`;
+}
+function layoutIcon() {
+  const shape = appearance.layout === "compact"
+    ? '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>'
+    : '<path d="M9 5h12M9 12h12M9 19h12"/><rect x="3" y="4" width="2" height="2" rx=".5"/><rect x="3" y="11" width="2" height="2" rx=".5"/><rect x="3" y="18" width="2" height="2" rx=".5"/>';
+  return `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shape}</svg>`;
+}
+
 function apply() {
   const dark = appearance.theme === "dark";
   document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -36,16 +47,15 @@ export function setAppearance(theme: ThemePreference, layout: LayoutPreference) 
     const label = theme === "dark" ? "切换到浅色" : "切换到深色";
     button.setAttribute("aria-label", label); button.title = label; button.innerHTML = themeIcon();
   });
+  document.querySelectorAll<HTMLButtonElement>("[data-layout-toggle]").forEach(button => {
+    const label = layout === "compact" ? "切换到卡片布局" : "切换到紧凑列表";
+    button.setAttribute("aria-label", label); button.title = label; button.innerHTML = layoutIcon();
+  });
 }
 
+// Delegation also covers the login page and does not re-render open forms.
 document.addEventListener("click", event => {
   if ((event.target as Element)?.closest("[data-theme-toggle]")) setAppearance(appearance.theme === "dark" ? "light" : "dark", appearance.layout);
+  else if ((event.target as Element)?.closest("[data-layout-toggle]")) setAppearance(appearance.theme, appearance.layout === "compact" ? "cards" : "compact");
 });
 apply();
-
-// Delegation also covers the login page and does not re-render open forms.
-document.addEventListener("change", (event) => {
-  const select = event.target;
-  if (!(select instanceof HTMLSelectElement)) return;
-  if (select.id === "layout-preference" && ["cards", "compact"].includes(select.value)) setAppearance(appearance.theme, select.value as LayoutPreference);
-});

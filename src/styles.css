@@ -167,10 +167,10 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 .reminder-help:hover::after, .reminder-help:focus-visible::after { opacity: 1; transform: translateY(0); }
 .entry-primary-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .entry-icon-field { display: grid; gap: 7px; font-size: 13px; font-weight: 600; }
-.theme-toggle { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 1px solid #cbdcf1; border-radius: 11px; color: #396ebf; background: #f4f8ff; cursor: pointer; }
-.theme-toggle:hover { background: #eaf2ff; }
-.theme-toggle:focus-visible { outline: 2px solid #3269d5; outline-offset: 3px; }
-:root[data-theme="dark"] .theme-toggle { color: var(--accent); background: var(--raised); border-color: var(--border); }
+.theme-toggle, .layout-toggle { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 1px solid #cbdcf1; border-radius: 11px; color: #396ebf; background: #f4f8ff; cursor: pointer; }
+.theme-toggle:hover, .layout-toggle:hover { background: #eaf2ff; }
+.theme-toggle:focus-visible, .layout-toggle:focus-visible { outline: 2px solid #3269d5; outline-offset: 3px; }
+:root[data-theme="dark"] :is(.theme-toggle, .layout-toggle) { color: var(--accent); background: var(--raised); border-color: var(--border); }
 .form-notes textarea { min-height: 72px; }
 .icon-picker { position: relative; display: grid; grid-template-columns: repeat(4, 46px); gap: 8px; align-items: center; }
 .icon-picker-preview { width: 46px; min-height: 46px; display: flex; align-items: center; justify-content: center; overflow: hidden; border: 1px solid #cbd7e9; border-radius: 12px; background: #fbfcff; }
@@ -308,7 +308,6 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 /* Display preferences apply only to navigation and its administration pages. */
 :root { color-scheme: light; }
 .appearance-controls { display: flex; gap: 7px; }
-.appearance-controls select { width: auto; min-height: 36px; padding: 6px 8px; font-size: 12px; }
 :root[data-layout="compact"] .navigation-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap: 8px; }
 :root[data-layout="compact"] .nav-card { min-height: 0; border-radius: 12px; }
 :root[data-layout="compact"] .nav-card-link { min-height: 58px; flex-direction: row; justify-content: flex-start; padding: 8px; gap: 8px; text-align: left; }
