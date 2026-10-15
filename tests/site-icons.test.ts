@@ -181,4 +181,35 @@ describe.skipIf(!DatabaseSync)("自动站点图标",()=>{
       const operation=t.get();await started.promise;await vi.advanceTimersByTimeAsync(5001);expect((await operation).status).toBe(504);expect(t.objects.size).toBe(0);
     }finally{t.sql.close();}
   });
+  it("临时来源错误或网络中断最多重试一次，不把来源故障误报成站点没有图标",async()=>{
+    const t=await setup();try{
+      const fetcher=vi.fn().mockResolvedValueOnce(new Response(null,{status:503})).mockResolvedValueOnce(imageResponse());vi.stubGlobal("fetch",fetcher);
+      expect((await t.get()).status).toBe(200);expect(fetcher).toHaveBeenCalledTimes(2);
+      fetcher.mockClear().mockRejectedValueOnce(new TypeError("network reset")).mockResolvedValueOnce(imageResponse());
+      expect((await t.get("https://other.example/")).status).toBe(200);expect(fetcher).toHaveBeenCalledTimes(2);
+      fetcher.mockReset().mockImplementation(async()=>new Response(null,{status:503}));
+      const failed=await t.get("https://failed.example/");expect(failed.status).toBe(502);
+      expect(await failed.json()).toMatchObject({code:"ICON_SOURCE_UNAVAILABLE",error:expect.stringContaining("HTTP 503")});expect(fetcher).toHaveBeenCalledTimes(2);
+    }finally{t.sql.close();}
+  });
+  it("来源拒绝、限流和 Retry-After 不重试；格式和大小校验失败不给浏览器兜底标记",async()=>{
+    const t=await setup();try{
+      for(const [status,headers] of [[403,{}],[404,{}],[429,{}],[503,{"retry-after":"60"}]] as const){
+        const fetcher=vi.fn(async()=>new Response(null,{status,headers}));vi.stubGlobal("fetch",fetcher);
+        const response=await t.get();expect(response.status).toBe(502);expect(await response.json()).toMatchObject({code:"ICON_SOURCE_UNAVAILABLE",error:expect.stringContaining(`HTTP ${status}`)});expect(fetcher).toHaveBeenCalledTimes(1);
+      }
+      for(const [response,status] of [[new Response("<svg/>"),415],[new Response(new Uint8Array(1024*1024+1)),413]] as const){
+        const fetcher=vi.fn(async()=>response);vi.stubGlobal("fetch",fetcher);
+        const result=await t.get();expect(result.status).toBe(status);expect(await result.json()).not.toHaveProperty("code");expect(fetcher).toHaveBeenCalledTimes(1);
+      }
+    }finally{t.sql.close();}
+  });
+  it("重试与首个请求共享 5 秒截止时间，不延长后台任务",async()=>{
+    const t=await setup();try{
+      vi.useFakeTimers();const started=deferred<void>();let calls=0;
+      vi.stubGlobal("fetch",()=>{calls++;started.resolve();return calls===1?new Promise<Response>(r=>setTimeout(()=>r(new Response(null,{status:503})),4000)):new Promise<Response>(()=>{});});
+      const operation=t.get();await started.promise;await vi.advanceTimersByTimeAsync(5001);
+      const result=await operation;expect(result.status).toBe(504);expect(await result.json()).toMatchObject({code:"ICON_SOURCE_UNAVAILABLE"});expect(calls).toBe(2);
+    }finally{t.sql.close();}
+  });
 });

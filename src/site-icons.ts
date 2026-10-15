@@ -5,7 +5,7 @@ const PROVIDER = "https://www.faviconextractor.com";
 const MAX_ICON_BYTES = 1024 * 1024;
 const TIMEOUT_MS = 5000;
 class IconError extends Error {
-  constructor(message: string, readonly status = 502) { super(message); }
+  constructor(message: string, readonly status = 502, readonly retryable = false, readonly code?:string) { super(message); }
 }
 const json = (value: unknown, status = 200) => Response.json(value, {status, headers:{"cache-control":"no-store"}});
 
@@ -28,9 +28,10 @@ async function download(host: string): Promise<Uint8Array<ArrayBuffer>> {
   // A separate deadline also covers stalled bodies and providers that ignore abort.
   let deadline: ReturnType<typeof setTimeout> | undefined;
   try {
-    const operation = async () => {
+    const attempt = async () => {
       let url = new URL(`/favicon/${encodeURIComponent(host)}?larger=true`,PROVIDER);
       for (let redirects = 0; redirects <= 2; redirects++) {
+        controller.signal.throwIfAborted();
         response = await fetch(url,{redirect:"manual",signal:controller.signal,headers:{accept:"image/png,image/jpeg,image/gif,image/webp,image/x-icon"}});
         if (response.status >= 300 && response.status < 400) {
           const location = response.headers.get("location");
@@ -41,20 +42,36 @@ async function download(host: string): Promise<Uint8Array<ArrayBuffer>> {
           url = next;
           continue;
         }
-        if (!response.ok) throw new IconError("没有获取到站点图标，请稍后重试或选择 Emoji。");
-        const bytes = await readLimited(response,MAX_ICON_BYTES);
+        if (!response.ok) throw new IconError(`图标来源请求失败（HTTP ${response.status}），不代表站点没有图标。请稍后重试。`,502,
+          [408,425,500,502,503,504].includes(response.status) && !response.headers.has("retry-after"),"ICON_SOURCE_UNAVAILABLE");
+        let bytes:Uint8Array<ArrayBuffer>;
+        try { bytes=await readLimited(response,MAX_ICON_BYTES); }
+        catch (caught) {
+          if (caught instanceof Error && /大小限制/.test(caught.message)) throw new IconError("图标超过 1 MB 限制。",413);
+          if (caught instanceof Error && /文件为空/.test(caught.message)) throw new IconError("图标来源返回空文件。",415);
+          throw caught;
+        }
         if (!detectImage(bytes)) throw new IconError("图标格式无效，仅支持 PNG、JPEG、GIF、WebP、ICO。",415);
         return bytes;
       }
       throw new IconError("图标来源重定向无效。");
     };
+    const operation = async () => {
+      try { return await attempt(); }
+      catch (caught) {
+        // One retry shares the original deadline; do not retry validation, denial or rate-limit responses.
+        if (controller.signal.aborted || caught instanceof IconError && !caught.retryable) throw caught;
+        if (response?.body && !response.body.locked) void response.body.cancel().catch(()=>{});
+        return await attempt();
+      }
+    };
     return await Promise.race([operation(),new Promise<never>((_,reject)=>{
-      deadline=setTimeout(()=>reject(new IconError("获取图标超时，请稍后重试。",504)),TIMEOUT_MS);
+      deadline=setTimeout(()=>reject(new IconError("获取图标超时，请稍后重试。",504,false,"ICON_SOURCE_UNAVAILABLE")),TIMEOUT_MS);
     })]);
   } catch (caught) {
-    if (controller.signal.aborted) throw new IconError("获取图标超时，请稍后重试。",504);
+    if (controller.signal.aborted) throw new IconError("获取图标超时，请稍后重试。",504,false,"ICON_SOURCE_UNAVAILABLE");
     if (caught instanceof IconError) throw caught;
-    throw new IconError(caught instanceof Error && /大小限制/.test(caught.message) ? "图标超过 1 MB 限制。" : "获取图标失败，请稍后重试。");
+    throw new IconError("服务器暂时无法访问图标来源，请稍后重试。",502,false,"ICON_SOURCE_UNAVAILABLE");
   } finally {
     clearTimeout(timer); clearTimeout(deadline);
     controller.abort();
@@ -105,7 +122,7 @@ export async function siteIconAdmin(request: Request, env: ImageEnv): Promise<Re
     if (!payload || typeof payload!=="object" || Array.isArray(payload) || (payload.refresh!==undefined && typeof payload.refresh!=="boolean")) return json({error:"请求格式无效。"},400);
     return json({iconUrl:await cachedSiteIcon(env,payload.url,payload.refresh===true)});
   } catch (caught) {
-    if (caught instanceof IconError) return json({error:caught.message},caught.status);
+    if (caught instanceof IconError) return json({error:caught.message,...(caught.code?{code:caught.code}:{})},caught.status);
     if (caught instanceof SyntaxError || caught instanceof Error && /大小限制|文件为空/.test(caught.message)) return json({error:"请求格式无效。"},400);
     if (caught instanceof Error && /no such (?:table|column)/i.test(caught.message)) return json({error:"请先执行 D1 迁移 0012_site_icons.sql。"},503);
     return json({error:"图标保存失败，请稍后重试；原有图标已保留。"},503);
