@@ -90,30 +90,7 @@ document.addEventListener("keydown", (event) => {
   if (event.isComposing) return;
   const emoji = document.querySelector<HTMLElement>(".emoji-picker-dialog");
   const dialog = emoji ?? app.querySelector<HTMLElement>(".modal-card");
-  if (!dialog) {
-    const target = event.target as HTMLElement;
-    const input = app.querySelector<HTMLInputElement>("#search-query");
-    const typing = target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])");
-    if (input && (((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k")
-      || (!typing && !event.ctrlKey && !event.metaKey && !event.altKey && event.key === "/"))) {
-      event.preventDefault(); focusSearchInput(); return;
-    }
-    if (input && target === input && event.key === "Escape") {
-      event.preventDefault(); input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true })); return;
-    }
-    if (event.ctrlKey || event.metaKey || event.altKey || !target.matches('[role="tab"]')) return;
-    const list = target.closest('[role="tablist"]');
-    if (!list || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-    const tabs = [...list.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-    const index = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1
-      : (tabs.indexOf(target as HTMLButtonElement) + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
-    event.preventDefault();
-    const label = list.getAttribute("aria-label");
-    tabs[index]?.click();
-    [...app.querySelectorAll('[role="tablist"]')].find((item) => item.getAttribute("aria-label") === label)
-      ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[index]?.focus();
-    return;
-  }
+  if (!dialog) return;
   if (event.key === "Escape") {
     event.preventDefault();
     if (emoji) emoji.querySelector<HTMLButtonElement>(".emoji-picker-close")?.click();
@@ -345,10 +322,10 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
     ? `<div class="empty-state"><h2>${activeSubcategory ? `${escape(activeSubcategory.name)} 子分类暂无站点` : state.selectedSubcategory === null && subcategories.length ? "暂无未分组站点" : `${escape(category.name)} 还没有站点`}</h2><p>${state.isManaging ? "添加站点或切换其他子分类。" : "管理员暂未在此分组添加可见内容。"}</p>${state.isManaging ? actionButton("添加站点", "new-entry", undefined, "", "primary-button") : ""}</div>`
     : `<div class="empty-state"><h2>${admin ? "开始整理你的导航" : "公开导航尚未添加内容"}</h2><p>${admin ? "新建分类后，就能在这里快速访问常用站点。" : "管理员可在后台将需要分享的站点设为公开。"}</p>${state.isManaging ? actionButton("新建分类", "new-category", undefined, "", "primary-button") : ""}</div>`;
   const categoryTabs = navigation.categories.length
-    ? `<div class="tab-row"><div class="category-tabs" role="tablist" aria-label="导航分类">${navigation.categories.map((item) => `<button type="button" data-category="${item.id}" class="category-tab ${item.id === category?.id ? "active" : ""} ${state.isManaging ? "is-draggable" : ""}" role="tab" tabindex="${item.id === category?.id ? 0 : -1}" aria-controls="category-panel" id="category-${item.id}" aria-selected="${item.id === category?.id}"${state.isManaging ? ` draggable="true" data-drag-kind="category" data-drag-id="${item.id}"` : ""}>${escape(item.name)}<span>${navigation.entries.filter((entry) => entry.categoryId === item.id).length}</span></button>`).join("")}</div></div>`
+    ? `<div class="tab-row"><div class="category-tabs" role="tablist" aria-label="导航分类">${navigation.categories.map((item) => `<button type="button" data-category="${item.id}" class="category-tab ${item.id === category?.id ? "active" : ""} ${state.isManaging ? "is-draggable" : ""}" role="tab" aria-controls="category-panel" id="category-${item.id}" aria-selected="${item.id === category?.id}"${state.isManaging ? ` draggable="true" data-drag-kind="category" data-drag-id="${item.id}"` : ""}>${escape(item.name)}<span>${navigation.entries.filter((entry) => entry.categoryId === item.id).length}</span></button>`).join("")}</div></div>`
     : "";
   const subcategoryTabs = category
-    ? `<div class="tab-row subcategory-row"><div class="subcategory-tabs" role="tablist" aria-label="子分类">${subcategories.map((subcategory) => `<button type="button" data-subcategory="${escape(subcategory.name)}" class="subcategory-tab ${state.selectedSubcategory === subcategory.name ? "active" : ""}" role="tab" tabindex="${state.selectedSubcategory === subcategory.name ? 0 : -1}" aria-controls="subcategory-panel" id="subcategory-${subcategory.id}" aria-selected="${state.selectedSubcategory === subcategory.name}">${escape(subcategory.name)} (${categoryEntries.filter((entry) => entry.subcategory === subcategory.name).length})</button>`).join("")}${admin && ungroupedCount ? `<button type="button" data-subcategory-filter="ungrouped" class="subcategory-tab ${state.selectedSubcategory === null ? "active" : ""}" role="tab" tabindex="${state.selectedSubcategory === null ? 0 : -1}" aria-controls="subcategory-panel" id="subcategory-ungrouped" aria-selected="${state.selectedSubcategory === null}">未分组 (${ungroupedCount})</button>` : ""}</div></div>`
+    ? `<div class="tab-row subcategory-row"><div class="subcategory-tabs" role="tablist" aria-label="子分类">${subcategories.map((subcategory) => `<button type="button" data-subcategory="${escape(subcategory.name)}" class="subcategory-tab ${state.selectedSubcategory === subcategory.name ? "active" : ""}" role="tab" aria-controls="subcategory-panel" id="subcategory-${subcategory.id}" aria-selected="${state.selectedSubcategory === subcategory.name}">${escape(subcategory.name)} (${categoryEntries.filter((entry) => entry.subcategory === subcategory.name).length})</button>`).join("")}${admin && ungroupedCount ? `<button type="button" data-subcategory-filter="ungrouped" class="subcategory-tab ${state.selectedSubcategory === null ? "active" : ""}" role="tab" aria-controls="subcategory-panel" id="subcategory-ungrouped" aria-selected="${state.selectedSubcategory === null}">未分组 (${ungroupedCount})</button>` : ""}</div></div>`
     : "";
 
   const content = admin || navigation.categories.length
@@ -364,7 +341,7 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
 
   return navigationShell(`<main>
     <section class="search-area" aria-label="站内与网页搜索">
-      <div class="engine-tabs" role="tablist" aria-label="选择搜索引擎">${(Object.keys(searchEngines) as SearchEngine[]).map((engine) => `<button class="engine-tab ${state.selectedEngine === engine ? "active" : ""}" type="button" data-engine="${engine}" role="tab" tabindex="${state.selectedEngine === engine ? 0 : -1}" aria-controls="search-panel" id="engine-${engine}" aria-selected="${state.selectedEngine === engine}">${searchEngines[engine].label}</button>`).join("")}</div>
+      <div class="engine-tabs" role="tablist" aria-label="选择搜索引擎">${(Object.keys(searchEngines) as SearchEngine[]).map((engine) => `<button class="engine-tab ${state.selectedEngine === engine ? "active" : ""}" type="button" data-engine="${engine}" role="tab" aria-controls="search-panel" id="engine-${engine}" aria-selected="${state.selectedEngine === engine}">${searchEngines[engine].label}</button>`).join("")}</div>
       <div id="search-panel" role="tabpanel" aria-labelledby="engine-${state.selectedEngine}"><form id="search-form" class="search-form">
         <label class="sr-only" for="search-query">搜索关键词</label>
         <input id="search-query" name="query" autocomplete="off" placeholder="${state.selectedEngine === "internal" ? "搜索名称、网址、分类或拼音…" : "搜索网页、知识或灵感…"}" value="${escape(state.internalSearchQuery)}" maxlength="200" />
