@@ -1,0 +1,126 @@
+import { hasActiveSession } from "./auth";
+import { detectImage, imageResponse, readLimited, saveImageBytes, type ImageEnv, type ImageRow } from "./image-library";
+
+const PROVIDER = "https://www.faviconextractor.com";
+const MAX_ICON_BYTES = 1024 * 1024;
+const TIMEOUT_MS = 5000;
+class IconError extends Error {
+  constructor(message: string, readonly status = 502) { super(message); }
+}
+const json = (value: unknown, status = 200) => Response.json(value, {status, headers:{"cache-control":"no-store"}});
+
+function hostname(value: unknown): string {
+  if (typeof value !== "string" || value.length > 2000) throw new IconError("链接 URL 无效。",400);
+  let url: URL;
+  try { url = new URL(value); } catch { throw new IconError("链接 URL 无效。",400); }
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  // The provider receives a public hostname only; never credentials, paths, IPs or local names.
+  if (!["http:","https:"].includes(url.protocol) || url.username || url.password || host.length > 253 ||
+      !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*$/i.test(host) ||
+      /\.(?:localhost|local|internal|test|invalid)$/i.test(host)) throw new IconError("请填写有效的公开站点域名。",400);
+  return host;
+}
+
+async function download(host: string): Promise<Uint8Array<ArrayBuffer>> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  let response: Response | undefined;
+  // A separate deadline also covers stalled bodies and providers that ignore abort.
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const operation = async () => {
+      let url = new URL(`/favicon/${encodeURIComponent(host)}?larger=true`,PROVIDER);
+      for (let redirects = 0; redirects <= 2; redirects++) {
+        response = await fetch(url,{redirect:"manual",signal:controller.signal,headers:{accept:"image/png,image/jpeg,image/gif,image/webp,image/x-icon"}});
+        if (response.status >= 300 && response.status < 400) {
+          const location = response.headers.get("location");
+          await response.body?.cancel();
+          if (!location || redirects === 2) throw new IconError("图标来源重定向无效。");
+          const next = new URL(location,url);
+          if (next.origin !== PROVIDER || next.username || next.password) throw new IconError("图标来源重定向无效。");
+          url = next;
+          continue;
+        }
+        if (!response.ok) throw new IconError("没有获取到站点图标，请稍后重试或选择 Emoji。");
+        const bytes = await readLimited(response,MAX_ICON_BYTES);
+        if (!detectImage(bytes)) throw new IconError("图标格式无效，仅支持 PNG、JPEG、GIF、WebP、ICO。",415);
+        return bytes;
+      }
+      throw new IconError("图标来源重定向无效。");
+    };
+    return await Promise.race([operation(),new Promise<never>((_,reject)=>{
+      deadline=setTimeout(()=>reject(new IconError("获取图标超时，请稍后重试。",504)),TIMEOUT_MS);
+    })]);
+  } catch (caught) {
+    if (controller.signal.aborted) throw new IconError("获取图标超时，请稍后重试。",504);
+    if (caught instanceof IconError) throw caught;
+    throw new IconError(caught instanceof Error && /大小限制/.test(caught.message) ? "图标超过 1 MB 限制。" : "获取图标失败，请稍后重试。");
+  } finally {
+    clearTimeout(timer); clearTimeout(deadline);
+    controller.abort();
+    // Cancelling the locked reader is handled by abort; cancel unlocked error bodies too.
+    if (response?.body && !response.body.locked) void response.body.cancel().catch(()=>{});
+  }
+}
+
+const pending = new WeakMap<D1Database,Map<string,Promise<string>>>();
+export async function cachedSiteIcon(env: ImageEnv, url: string, refresh = false): Promise<string> {
+  if (!env.IMAGES_BUCKET) throw new IconError("图床尚未配置 IMAGES_BUCKET。",503);
+  const host = hostname(url);
+  let tasks = pending.get(env.DB);
+  if (!tasks) { tasks = new Map(); pending.set(env.DB,tasks); }
+  // Both automatic and explicit requests for the same host share an in-flight download.
+  const running = tasks.get(host);
+  if (running) return running;
+  const task = (async () => {
+    if (!refresh) {
+      const cached = await env.DB.prepare("SELECT i.id FROM site_icon_cache c JOIN image_library i ON i.id = c.image_id WHERE c.hostname = ? AND i.state = 'ready' AND i.source_host IS NOT NULL").bind(host).first<{id:string}>();
+      if (cached) return `/icons/${cached.id}`;
+    }
+    const bytes = await download(host);
+    const {row} = await saveImageBytes(env,bytes,{name:host,folder:"站点图标",sourceHost:host});
+    await env.DB.prepare("INSERT INTO site_icon_cache (hostname, image_id, updated_at) SELECT ?, id, ? FROM image_library WHERE id = ? AND state = 'ready' ON CONFLICT(hostname) DO UPDATE SET image_id = excluded.image_id, updated_at = excluded.updated_at")
+      .bind(host,Date.now(),row.id).run();
+    return `/icons/${row.id}`;
+  })();
+  tasks.set(host,task);
+  try { return await task; } finally { if (tasks.get(host)===task) tasks.delete(host); }
+}
+
+export async function cacheEntryIcon(env: ImageEnv, id: number, expectedUrl: string): Promise<void> {
+  const entry=await env.DB.prepare("SELECT id FROM entries WHERE id = ? AND url = ? AND icon = ''").bind(id,expectedUrl).first();
+  if (!entry) return;
+  const icon=await cachedSiteIcon(env,expectedUrl);
+  // A delayed task must not overwrite an edit or resurrect a deleted entry.
+  await env.DB.prepare("UPDATE entries SET icon = ?, updated_at = ? WHERE id = ? AND url = ? AND icon = ''")
+    .bind(icon,Date.now(),id,expectedUrl).run();
+}
+
+export async function siteIconAdmin(request: Request, env: ImageEnv): Promise<Response> {
+  if (!(await hasActiveSession(request,env))) return json({error:"需要管理员登录。"},401);
+  if (request.headers.get("origin") !== new URL(request.url).origin) return json({error:"请求来源无效。"},403);
+  if (request.method !== "POST") return json({error:"不支持的操作。"},405);
+  try {
+    const payload=JSON.parse(new TextDecoder().decode(await readLimited(request,4096)));
+    if (!payload || typeof payload!=="object" || Array.isArray(payload) || (payload.refresh!==undefined && typeof payload.refresh!=="boolean")) return json({error:"请求格式无效。"},400);
+    return json({iconUrl:await cachedSiteIcon(env,payload.url,payload.refresh===true)});
+  } catch (caught) {
+    if (caught instanceof IconError) return json({error:caught.message},caught.status);
+    if (caught instanceof SyntaxError || caught instanceof Error && /大小限制|文件为空/.test(caught.message)) return json({error:"请求格式无效。"},400);
+    if (caught instanceof Error && /no such (?:table|column)/i.test(caught.message)) return json({error:"请先执行 D1 迁移 0012_site_icons.sql。"},503);
+    return json({error:"图标保存失败，请稍后重试；原有图标已保留。"},503);
+  }
+}
+
+export async function siteIconFile(request: Request, env: ImageEnv): Promise<Response> {
+  const missing=()=>new Response("Not Found",{status:404,headers:{"cache-control":"no-store"}});
+  const match=new URL(request.url).pathname.match(/^\/icons\/([a-f0-9]{32})$/);
+  if (!match || !["GET","HEAD"].includes(request.method)) return missing();
+  try {
+    const row=await env.DB.prepare("SELECT * FROM image_library WHERE id = ? AND source_host IS NOT NULL AND state = 'ready'").bind(match[1]).first<ImageRow>();
+    if (!row) return missing();
+    const publicEntry=await env.DB.prepare("SELECT e.id FROM entries e JOIN categories c ON c.id = e.category_id WHERE e.icon = ? AND e.visibility = 'public' AND c.visibility = 'public' AND e.subcategory IS NOT NULL AND TRIM(e.subcategory) <> '' LIMIT 1").bind(`/icons/${row.id}`).first();
+    if (!publicEntry && !(await hasActiveSession(request,env))) return missing();
+    return await imageResponse(request,env,row);
+  } catch { return missing(); }
+}

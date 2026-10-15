@@ -7,6 +7,7 @@ import { feedbackInbox, reviewFeedback, submitFeedback } from "./feedback";
 import { backup } from "./bookmarks";
 import { navigationRevision, receiveTransfer } from "./bookmark-storage";
 import { imageAdmin, imagePage, imageShare, type ImageBucket } from "./image-library";
+import { cacheEntryIcon, siteIconAdmin, siteIconFile } from "./site-icons";
 import type { Category, Entry, EntryChanges, NavigationPayload, Reminder, ReminderMode, Subcategory, SubscriptionListPayload, Visibility } from "./shared";
 
 export interface Env extends AuthConfig {
@@ -222,7 +223,7 @@ async function savedEntryChanges(env: Env, ids: number[]): Promise<EntryChanges>
   return { entries: rows.results.map(entryFromRow), subcategories: [...subcategories.values()] };
 }
 
-async function saveEntry(env: Env, payload: Record<string, unknown>, id?: number): Promise<Response> {
+async function saveEntry(env: Env, payload: Record<string, unknown>, id?: number, ctx?: ExecutionContext): Promise<Response> {
   const value = entryValues(payload); if (!value) return error("站点信息无效。", 400);
   const now = Date.now();
   const next = value.interval ? now : null;
@@ -236,7 +237,11 @@ async function saveEntry(env: Env, payload: Record<string, unknown>, id?: number
   const result = await env.DB.prepare("INSERT INTO entries (category_id, subcategory, title, url, icon, note, private_note, visibility, sort_order, reminder_interval_days, reminder_mode, next_reminder_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
     .bind(value.categoryId, value.subcategory, value.title, value.url, value.icon, value.note, value.privateNote, value.state, Number(max?.max ?? 0) + 1, value.interval, value.mode, next, now, now).run();
   const entryId = Number(result.meta.last_row_id);
-  return json({ id: entryId, ...await savedEntryChanges(env, [entryId]) }, { status: 201 });
+  const changes = await savedEntryChanges(env, [entryId]);
+  if (!value.icon && env.IMAGES_BUCKET && ctx?.waitUntil) {
+    ctx.waitUntil(cacheEntryIcon(env,entryId,value.url).catch(()=>{ console.warn("Automatic site icon save failed; entry was retained."); }));
+  }
+  return json({ id: entryId, ...changes }, { status: 201 });
 }
 
 async function saveSubscription(env: Env, payload: Record<string, unknown>, id?: number): Promise<Response> {
@@ -324,7 +329,7 @@ async function updateReminderSettings(env: Env, payload: Record<string, unknown>
   }
 }
 
-async function adminApi(request: Request, env: Env, path: string): Promise<Response> {
+async function adminApi(request: Request, env: Env, path: string, ctx: ExecutionContext): Promise<Response> {
   const user = await requireAdmin(request, env); if (user instanceof Response) return user;
   if (request.method !== "GET") { const originError = assertSameOrigin(request); if (originError) return originError; }
   if (path === "/api/admin/me" && request.method === "GET") return json({ email: user.username });
@@ -403,7 +408,7 @@ async function adminApi(request: Request, env: Env, path: string): Promise<Respo
   const entryMatch = path.match(/^\/api\/admin\/entries(?:\/(\d+)(?:\/(check-in))?)?$/);
   if (entryMatch) {
     const id = entryMatch[1] ? Number(entryMatch[1]) : undefined; const action = entryMatch[2];
-    if (!id && request.method === "POST") return saveEntry(env, (await body(request)) ?? {});
+    if (!id && request.method === "POST") return saveEntry(env, (await body(request)) ?? {}, undefined, ctx);
     if (id && request.method === "PUT" && !action) return saveEntry(env, (await body(request)) ?? {}, id);
     if (id && request.method === "DELETE") { await env.DB.prepare("DELETE FROM entries WHERE id = ?").bind(id).run(); return json({ ok: true }); }
     if (id && action === "check-in" && request.method === "POST") {
@@ -438,7 +443,7 @@ async function authApi(request: Request, env: Env, path: string): Promise<Respon
   return error("未找到接口。", 404);
 }
 
-async function api(request: Request, env: Env, path: string): Promise<Response> {
+async function api(request: Request, env: Env, path: string, ctx: ExecutionContext): Promise<Response> {
   if (path === "/api/public/feedback" && request.method === "POST") {
     const originError = assertSameOrigin(request); if (originError) return originError;
     return submitFeedback(request, env);
@@ -447,19 +452,21 @@ async function api(request: Request, env: Env, path: string): Promise<Response> 
     return json(await allNavigation(env, true), { headers: { "cache-control": "no-store" } });
   }
   if (path.startsWith("/api/auth/")) return authApi(request, env, path);
-  if (path.startsWith("/api/admin/")) return adminApi(request, env, path);
+  if (path.startsWith("/api/admin/")) return adminApi(request, env, path, ctx);
   return error("未找到接口。", 404);
 }
 
 export default {
-  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === "/api/admin/site-icons") return siteIconAdmin(request, env);
+    if (url.pathname === "/icons" || url.pathname.startsWith("/icons/")) return siteIconFile(request, env);
     if (url.pathname === "/api/admin/images" || url.pathname.startsWith("/api/admin/images/")) return imageAdmin(request, env);
     if (["/admin/images", "/admin/images/", "/admin/images/index.html"].includes(url.pathname)) return imagePage(request, env);
     if (url.pathname === "/images" || url.pathname.startsWith("/images/")) return imageShare(request, env);
     if (url.pathname === "/admin/textdisk" || url.pathname === "/admin/textdisk/" || url.pathname === "/admin/textdisk/index.html") return textdiskAdmin(request, env);
     if (url.pathname === "/textdisk" || url.pathname.startsWith("/textdisk/")) return textdiskShare(request, env);
-    if (url.pathname.startsWith("/api/")) return api(request, env, url.pathname);
+    if (url.pathname.startsWith("/api/")) return api(request, env, url.pathname, ctx);
     return env.ASSETS.fetch(request);
   },
   async scheduled(controller: ScheduledController, env: Env): Promise<void> {

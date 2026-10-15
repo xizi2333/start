@@ -8,11 +8,11 @@ export interface ImageBucket {
 export interface ImageEnv extends AuthConfig { IMAGES_BUCKET?: ImageBucket; ASSETS: Fetcher }
 export interface LibraryImage {
   id: string; name: string; folder: string; mime: string; size: number; state: string;
-  createdAt: number; shared: boolean; previewUrl: string; shareUrl: string | null;
+  createdAt: number; shared: boolean; managedIcon: boolean; previewUrl: string; shareUrl: string | null;
 }
-interface ImageRow {
+export interface ImageRow {
   id: string; object_key: string; name: string; folder: string; mime: string; size: number;
-  sha256: string; state: string; share_token: string | null; created_at: number; updated_at: number;
+  sha256: string; state: string; share_token: string | null; created_at: number; updated_at: number; source_host: string | null;
 }
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const ID = /^[a-f0-9]{32}$/;
@@ -20,7 +20,7 @@ const token = () => crypto.randomUUID().replaceAll("-", "");
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 const error = (message: string, status = 400) => json({ error: message }, status);
 const output = (row: ImageRow): LibraryImage => ({ id: row.id, name: row.name, folder: row.folder, mime: row.mime, size: row.size, state: row.state,
-  createdAt: row.created_at, shared: !!row.share_token, previewUrl: `/api/admin/images/${row.id}/file`, shareUrl: row.share_token ? `/images/${row.id}/${row.share_token}` : null });
+  createdAt: row.created_at, shared: !!row.share_token, managedIcon: !!row.source_host, previewUrl: `/api/admin/images/${row.id}/file`, shareUrl: row.share_token ? `/images/${row.id}/${row.share_token}` : null });
 
 export function detectImage(bytes: Uint8Array): { mime: string; ext: string } | null {
   const match = (signature: number[], offset = 0) => signature.every((n, i) => bytes[offset + i] === n);
@@ -58,7 +58,7 @@ export function detectImage(bytes: Uint8Array): { mime: string; ext: string } | 
   return null;
 }
 
-async function readLimited(request: Request, limit: number): Promise<Uint8Array<ArrayBuffer>> {
+export async function readLimited(request: Pick<Request, "headers" | "body">, limit: number): Promise<Uint8Array<ArrayBuffer>> {
   if (Number(request.headers.get("content-length")) > limit) throw new Error("文件超过大小限制。");
   const reader = request.body?.getReader(); if (!reader) throw new Error("文件为空。");
   const chunks: Uint8Array[] = []; let total=0;
@@ -76,12 +76,29 @@ async function upload(request: Request, env: ImageEnv): Promise<Response> {
   const folder=metadata(decodeURIComponent(request.headers.get("x-image-folder") ?? ""),80,true);
   const bytes=await readLimited(request,MAX_IMAGE_BYTES), format=detectImage(bytes);
   if (!format) return error("仅支持有效的 PNG、JPEG、GIF、WebP、ICO 图片，不支持 SVG/HTML。",415);
+  try {
+    const {row,duplicate}=await saveImageBytes(env,bytes,{name,folder});
+    return json({image:output(row),duplicate},duplicate?200:201);
+  } catch { return error("上传未完成，未生成外链。请刷新列表；若存在失败记录，可删除后重试。",503); }
+}
+
+export async function saveImageBytes(env: ImageEnv, bytes: Uint8Array<ArrayBuffer>, info: {name:string;folder:string;sourceHost?:string}): Promise<{row:ImageRow;duplicate:boolean}> {
+  const format=detectImage(bytes);
+  if (!format || !env.IMAGES_BUCKET) throw new Error("图片格式或图床配置无效。");
   const sha=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("");
-  const existing=await env.DB.prepare("SELECT * FROM image_library WHERE sha256 = ? AND state = 'ready' AND share_token IS NULL LIMIT 1").bind(sha).first<ImageRow>();
-  if (existing) return json({ image: output(existing), duplicate: true });
+  const find=()=>env.DB.prepare(`SELECT * FROM image_library WHERE sha256 = ? AND state = 'ready' AND ${info.sourceHost ? "source_host IS NOT NULL" : "source_host IS NULL AND share_token IS NULL"} LIMIT 1`).bind(sha).first<ImageRow>();
+  const existing=await find();
+  if (existing) return {row:existing,duplicate:true};
   const id=token(), key=`images/${id}.${format.ext}`, now=Date.now();
-  await env.DB.prepare("INSERT INTO image_library (id, object_key, name, folder, mime, size, sha256, state, share_token, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'uploading', NULL, ?, ?)")
-    .bind(id,key,name,folder,format.mime,bytes.length,sha,now,now).run();
+  try {
+    await env.DB.prepare("INSERT INTO image_library (id, object_key, name, folder, mime, size, sha256, state, share_token, created_at, updated_at, source_host) VALUES (?, ?, ?, ?, ?, ?, ?, 'uploading', NULL, ?, ?, ?)")
+      .bind(id,key,info.name,info.folder,format.mime,bytes.length,sha,now,now,info.sourceHost??null).run();
+  } catch (caught) {
+    // Another isolate may have completed the same managed image concurrently.
+    const winner=info.sourceHost ? await find() : null;
+    if (winner) return {row:winner,duplicate:true};
+    throw caught;
+  }
   try {
     await env.IMAGES_BUCKET!.put(key,bytes,{httpMetadata:{contentType:format.mime}});
     // Never expose a row that has not finished writing to both stores.
@@ -90,9 +107,11 @@ async function upload(request: Request, env: ImageEnv): Promise<Response> {
   } catch {
     try { await env.IMAGES_BUCKET!.delete(key); await env.DB.prepare("DELETE FROM image_library WHERE id = ?").bind(id).run(); }
     catch { await env.DB.prepare("UPDATE image_library SET state = 'failed', share_token = NULL WHERE id = ?").bind(id).run(); }
-    return error("上传未完成，未生成外链。请刷新列表；若存在失败记录，可删除后重试。",503);
+    throw new Error("图片保存失败。");
   }
-  return json({ image: output((await rowById(env,id))!), duplicate:false },201);
+  const row=await rowById(env,id);
+  if (!row || row.state!=="ready") throw new Error("图片已删除。");
+  return {row,duplicate:false};
 }
 
 export async function imageAdmin(request: Request, env: ImageEnv): Promise<Response> {
@@ -110,7 +129,7 @@ export async function imageAdmin(request: Request, env: ImageEnv): Promise<Respo
       const clauses=["(created_at < ? OR (created_at = ? AND id < ?))"], values:unknown[]=[beforeTime,beforeTime,beforeId];
       if (q) { clauses.push("name LIKE ? ESCAPE '\\'"); values.push(`%${q.replace(/[\\%_]/g,c=>`\\${c}`)}%`); }
       if (folder) { clauses.push("folder = ?"); values.push(folder); }
-      if (visibility!=="all") clauses.push(visibility==="shared" ? "share_token IS NOT NULL AND state = 'ready'" : "share_token IS NULL");
+      if (visibility!=="all") clauses.push(visibility==="shared" ? "share_token IS NOT NULL AND state = 'ready'" : "share_token IS NULL AND source_host IS NULL");
       const rows=(await env.DB.prepare(`SELECT * FROM image_library WHERE ${clauses.join(" AND ")} ORDER BY created_at DESC, id DESC LIMIT 41`).bind(...values).all<ImageRow>()).results;
       const more=rows.length>40; const items=rows.slice(0,40), last=items.at(-1);
       return json({ items:items.map(output), cursor:more && last ? `${last.created_at}:${last.id}` : null });
@@ -125,6 +144,7 @@ export async function imageAdmin(request: Request, env: ImageEnv): Promise<Respo
       const payload=JSON.parse(new TextDecoder().decode(await readLimited(request,2048)));
       const name=metadata(payload.name ?? row.name,160), folder=metadata(payload.folder ?? row.folder,80,true);
       if (payload.shared!==undefined && typeof payload.shared!=="boolean") return error("分享选项无效。");
+      if (row.source_host && payload.shared!==undefined) return error("站点图标的访问权限跟随导航可见性，不能单独开启外链。");
       // New capability on every enable operation prevents old revoked links from becoming valid again.
       const share=payload.shared===undefined ? row.share_token : payload.shared ? token() : null;
       const result=await env.DB.prepare("UPDATE image_library SET name = ?, folder = ?, share_token = ?, updated_at = ? WHERE id = ? AND state = 'ready'").bind(name,folder,share,Date.now(),row.id).run();
@@ -142,13 +162,14 @@ export async function imageAdmin(request: Request, env: ImageEnv): Promise<Respo
   } catch (caught) {
     const message=caught instanceof Error ? caught.message : "";
     if (/no such table.*image_library/i.test(message)) return error("请先执行 D1 迁移 0011_image_library.sql。",503);
+    if (/no such column.*source_host/i.test(message)) return error("请先执行 D1 迁移 0012_site_icons.sql。",503);
     if (caught instanceof SyntaxError || caught instanceof URIError) return error("请求格式无效。");
     if (/大小限制|名称或分组|文件为空/.test(message)) return error(message,400);
     return error("图床操作失败，请刷新后重试；删除未完成的记录可再次删除。",503);
   }
 }
 
-async function imageResponse(request: Request, env: ImageEnv, row: ImageRow): Promise<Response> {
+export async function imageResponse(request: Request, env: ImageEnv, row: ImageRow): Promise<Response> {
   if (row.state!=="ready" || !env.IMAGES_BUCKET) return new Response("Not Found",{status:404,headers:{"cache-control":"no-store"}});
   const object=await env.IMAGES_BUCKET.get(row.object_key); if (!object) return new Response("Not Found",{status:404,headers:{"cache-control":"no-store"}});
   const headers={"content-type":row.mime,"content-length":String(object.size),"cache-control":"no-store","x-content-type-options":"nosniff","content-security-policy":"default-src 'none'; sandbox","referrer-policy":"no-referrer","content-disposition":`inline; filename*=UTF-8''${encodeURIComponent(row.name).replace(/['()*]/g,c=>`%${c.charCodeAt(0).toString(16)}`)}`};

@@ -25,6 +25,8 @@
 			"/admin/images/*",
 			"/images",
 			"/images/*",
+			"/icons",
+			"/icons/*",
 			"/admin/textdisk",
 			"/admin/textdisk/*",
 			"/textdisk",
