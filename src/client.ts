@@ -177,7 +177,7 @@ function navigationShell(content: string, admin = false): string {
        <button class="header-link" type="button" data-action="open-feedback">访客留言</button>
        <button class="header-link" type="button" data-action="open-transfer">导入与备份</button>
        <button class="header-link" type="button" data-action="logout">退出</button>`
-    : `<a href="/#visitor-feedback" class="header-link" data-open-feedback>留言建议</a><a href="/admin" class="header-action">管理</a>`;
+    : `<a href="/#visitor-feedback" class="header-link header-feedback" data-open-feedback>留言建议</a>`;
   const preferences = `<div class="appearance-controls">${themeToggleMarkup()}${admin ? "" : layoutToggleMarkup()}</div>`;
   return `<header class="site-header"><a class="brand" href="/" aria-label="返回导航首页"><span class="brand-mark" aria-hidden="true">◆</span><span>个人导航</span></a><nav aria-label="页面操作">${preferences}${adminTools}</nav></header>${content}`;
 }
