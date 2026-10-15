@@ -56,11 +56,14 @@ input:focus, select:focus, textarea:focus { border-color: #3b82f6; box-shadow: 0
 .internal-search-heading h2 { margin: 0; color: #30415b; font-size: 15px; letter-spacing: -.02em; }
 .internal-search-heading span { color: #7a899e; font-size: 12px; font-weight: 700; }
 .internal-search-result-list { display: grid; gap: 8px; max-height: 360px; overflow: auto; }
+.internal-search-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.internal-search-row > .internal-search-result { flex: 1; }
+.internal-search-row > button { flex-shrink: 0; }
 .internal-search-result { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 9px; border: 1px solid #e0e8f3; border-radius: 12px; color: inherit; background: #fbfcff; text-decoration: none; transition: border-color .16s ease, background .16s ease, transform .16s ease; }
 .internal-search-result:hover { border-color: #b7cbed; background: #f5f9ff; transform: translateY(-1px); }
 .internal-search-result .card-icon { width: 40px; height: 40px; border-radius: 12px; font-size: 20px; }
 .internal-search-result .card-icon img { width: 26px; height: 26px; }
-.internal-search-result-body { min-width: 0; display: grid; gap: 3px; }
+.internal-search-result-body { min-width: 0; flex: 1; display: grid; gap: 3px; }
 .internal-search-result-title, .internal-search-result-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .internal-search-result-title { color: #2d405f; font-size: 13px; }
 .internal-search-result-meta { color: #7a899e; font-size: 11px; }

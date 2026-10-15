@@ -5,6 +5,7 @@ import { emojiPool, assignFallbackIcons } from "./icons";
 import { layoutToggleMarkup, themeToggleMarkup } from "./appearance";
 import { checkInTiming, renewalDate, subscriptionTiming } from "./reminder-display";
 import { matchingEntries } from "./url-matching";
+import { loadPinyinSearch, searchNavigation } from "./search";
 import { matchesSubcategory, mergeEntryChanges, mergeVisibleOrder, visibleNavigation, type SubcategoryFilter } from "./navigation";
 import type { Category, Entry, EntryChanges, NavigationPayload, Reminder, ReminderSettings, Subcategory, Subscription, SubscriptionListPayload, FeedbackInbox, VisitorFeedback } from "./shared";
 
@@ -120,6 +121,11 @@ app.addEventListener("error", (event) => {
   fallback.setAttribute("aria-hidden", "true");
   image.replaceWith(fallback);
 }, true);
+
+app.addEventListener("click", (event) => {
+  const button = (event.target as Element).closest<HTMLButtonElement>("[data-search-result-edit]");
+  if (button) void handleAdminAction(button);
+});
 
 function escape(value: string | number | null | undefined): string {
   return String(value ?? "").replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[character]!);
@@ -240,36 +246,17 @@ function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string
   </article>`;
 }
 
-function internalSearchResults(navigation: NavigationPayload, admin: boolean, query: string): Array<{ entry: Entry; categoryName: string }> {
-  navigation = visibleNavigation(navigation, admin);
-  const normalizedQuery = query.trim().toLocaleLowerCase();
-  if (!normalizedQuery) return [];
-  const categoryNames = new Map<number, string>(
-    navigation.categories
-      .filter((category) => admin || category.visibility === "public")
-      .map((category): [number, string] => [category.id, category.name]),
-  );
-  return navigation.entries
-    .filter((entry) => {
-      const categoryName = categoryNames.get(entry.categoryId);
-      if (!categoryName || (!admin && entry.visibility !== "public")) return false;
-      return [entry.title, entry.url, entry.note ?? "", categoryName, entry.subcategory ?? ""]
-        .some((value) => value.toLocaleLowerCase().includes(normalizedQuery));
-    })
-    .map((entry) => ({ entry, categoryName: categoryNames.get(entry.categoryId)! }));
-}
-
 function internalSearchPanel(navigation: NavigationPayload, admin: boolean): string {
   const query = state.internalSearchQuery.trim();
   if (state.selectedEngine !== "internal" || !query) return "";
-  const results = internalSearchResults(navigation, admin, query);
+  const results = searchNavigation(navigation, admin, query);
   const resultItems = results.map(({ entry, categoryName }) => {
     const location = entry.subcategory ? `${categoryName} / ${entry.subcategory}` : categoryName;
-    return `<a class="internal-search-result" href="${escape(entry.url)}" target="_blank" rel="noopener noreferrer">
+    return `<div class="internal-search-row"><a class="internal-search-result" href="${escape(entry.url)}" target="_blank" rel="noopener noreferrer">
       ${cardIcon(entry)}
       <span class="internal-search-result-body"><strong class="internal-search-result-title">${escape(entry.title)}</strong><span class="internal-search-result-meta">${escape(location)} · ${escape(entry.url)}</span></span>
       <span class="internal-search-result-arrow" aria-hidden="true">↗</span>
-    </a>`;
+    </a>${admin ? actionButton("编辑", "edit-entry", entry.id, `data-search-result-edit aria-label="编辑 ${escape(entry.title)}"`) : ""}</div>`;
   }).join("");
   return `<section class="internal-search-results" aria-live="polite" aria-label="站内搜索结果">
     <div class="internal-search-heading"><h2>站内搜索</h2><span>${results.length ? `找到 ${results.length} 个结果` : "没有找到匹配的导航站"}</span></div>
@@ -349,7 +336,7 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
       <div class="engine-tabs" role="tablist" aria-label="选择搜索引擎">${(Object.keys(searchEngines) as SearchEngine[]).map((engine) => `<button class="engine-tab ${state.selectedEngine === engine ? "active" : ""}" type="button" data-engine="${engine}" role="tab" aria-selected="${state.selectedEngine === engine}">${searchEngines[engine].label}</button>`).join("")}</div>
       <form id="search-form" class="search-form">
         <label class="sr-only" for="search-query">搜索关键词</label>
-        <input id="search-query" name="query" autocomplete="off" placeholder="${state.selectedEngine === "internal" ? "搜索导航站名称、网址或分类…" : "搜索网页、知识或灵感…"}" value="${escape(state.internalSearchQuery)}" maxlength="200" />
+        <input id="search-query" name="query" autocomplete="off" placeholder="${state.selectedEngine === "internal" ? "搜索名称、网址、分类或拼音…" : "搜索网页、知识或灵感…"}" value="${escape(state.internalSearchQuery)}" maxlength="200" />
         <button class="primary-button search-submit" type="submit">搜索</button>
       </form>
       ${internalSearchPanel(navigation, admin)}
@@ -704,12 +691,20 @@ function bindNavigationEvents(admin: boolean) {
     if (query) window.open(`${searchEngines[state.selectedEngine].url}${encodeURIComponent(query)}`, "_blank", "noopener,noreferrer");
   });
   const searchInput = app.querySelector<HTMLInputElement>("#search-query");
-  searchInput?.addEventListener("input", () => {
+  searchInput?.addEventListener("input", async () => {
     state.internalSearchQuery = searchInput.value;
     if (state.selectedEngine !== "internal") return;
     const navigation = admin ? state.navigation : state.publicNavigation;
     if (!navigation) return;
     refreshInternalSearchPanel(navigation, admin);
+    const query = state.internalSearchQuery;
+    if (/[a-z]/i.test(query)) {
+      try {
+        await loadPinyinSearch();
+        const latest = admin ? state.navigation : state.publicNavigation;
+        if (latest && state.internalSearchQuery === query && !state.modal) refreshInternalSearchPanel(latest, admin);
+      } catch { notice("拼音搜索暂时无法加载，仍可使用中文和网址搜索。", "error"); }
+    }
   });
   app.querySelectorAll<HTMLButtonElement>("[data-engine]").forEach((node) => node.addEventListener("click", () => {
     state.selectedEngine = node.dataset.engine as SearchEngine;
@@ -1337,7 +1332,7 @@ function bindAdminEvents() {
       endMutation(form);
     }
   });
-  app.querySelectorAll<HTMLButtonElement>("[data-action]").forEach((node) => node.addEventListener("click", () => void handleAdminAction(node)));
+  app.querySelectorAll<HTMLButtonElement>("[data-action]:not([data-search-result-edit])").forEach((node) => node.addEventListener("click", () => void handleAdminAction(node)));
 }
 
 async function handleAdminAction(node: HTMLButtonElement) {
