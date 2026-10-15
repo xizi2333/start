@@ -73,7 +73,7 @@ describe.skipIf(!DatabaseSync)("自动站点图标",()=>{
       vi.stubGlobal("fetch",async()=>imageResponse());const {iconUrl}=await (await t.get()).json() as any;
       expect((await t.call(iconUrl,{},false)).status).toBe(404);expect((await t.call(iconUrl)).status).toBe(200);
       const saved=await (await t.add(iconUrl)).json() as any;
-      const res=await t.call(iconUrl,{},false);expect(res.status).toBe(200);expect(res.headers.get("cache-control")).toBe("no-store");expect(res.headers.get("content-type")).toBe("image/png");
+      const res=await t.call(iconUrl,{},false);expect(res.status).toBe(200);expect(res.headers.get("cache-control")).toBe("private, no-cache, must-revalidate");expect(res.headers.get("content-type")).toBe("image/png");
       const head=await t.call(iconUrl,{method:"HEAD"},false);expect(head.status).toBe(200);expect(await head.text()).toBe("");
       for(const [hide,show] of [["UPDATE entries SET visibility='private'","UPDATE entries SET visibility='public'"],["UPDATE categories SET visibility='private'","UPDATE categories SET visibility='public'"],["UPDATE entries SET subcategory=NULL","UPDATE entries SET subcategory='常用'"]]){
         t.sql.exec(hide);expect((await t.call(iconUrl,{},false)).status).toBe(404);t.sql.exec(show);expect((await t.call(iconUrl,{},false)).status).toBe(200);
@@ -84,6 +84,52 @@ describe.skipIf(!DatabaseSync)("自动站点图标",()=>{
       const ordinary=await (await t.call("/api/admin/images",{method:"POST",body:png})).json() as any;
       expect((await t.call(`/icons/${ordinary.image.id}`)).status).toBe(404);
       expect((await t.call(`/api/admin/images/${id}`,{method:"DELETE"})).status).toBe(200);expect((await t.call(iconUrl)).status).toBe(404);expect(t.sql.prepare("SELECT COUNT(*) n FROM site_icon_cache").get().n).toBe(0);
+    }finally{t.sql.close();}
+  });
+  it("公开图标一次 D1 查询完成校验，ETag 命中省去 R2；权限撤销后不能返回 304",async()=>{
+    const t=await setup();try{
+      vi.stubGlobal("fetch",async()=>imageResponse());const icon=await cachedSiteIcon(t.env,"https://example.com/");await t.add(icon);
+      const queries=vi.spyOn(t.env.DB,"prepare"),reads=vi.spyOn(t.env.IMAGES_BUCKET!,"get");
+      const first=await t.call(icon,{},false);expect(first.status).toBe(200);expect(queries).toHaveBeenCalledTimes(1);expect(reads).toHaveBeenCalledTimes(1);
+      const etag=first.headers.get("etag")!;expect(etag).toMatch(/^"[a-f0-9]{64}"$/);
+      queries.mockClear();reads.mockClear();
+      const next=await t.call(icon,{headers:{"if-none-match":`"unrelated", W/${etag}`}},false);
+      expect(next.status).toBe(304);expect(await next.text()).toBe("");expect(next.headers.has("content-length")).toBe(false);expect(queries).toHaveBeenCalledTimes(1);expect(reads).not.toHaveBeenCalled();
+      const changed=await t.call(icon,{headers:{"if-none-match":'"unrelated"'}},false);expect(changed.status).toBe(200);
+      t.sql.exec("UPDATE entries SET visibility='private'");expect((await t.call(icon,{headers:{"if-none-match":etag}},false)).status).toBe(404);
+      expect((await t.call(icon,{headers:{"if-none-match":etag}})).status).toBe(304);
+      t.sql.exec("UPDATE image_library SET state='deleting'");expect((await t.call(icon,{headers:{"if-none-match":etag}})).status).toBe(404);
+    }finally{t.sql.close();}
+  });
+  it("内部边缘缓存复用图片但始终校验当前权限，不能通过内部键绕过；私密管理员缓存不能泄露",async()=>{
+    const t=await setup();try{
+      const stored=new Map<string,Response>();
+      const edge={match:vi.fn(async(key:Request)=>stored.get(key.url)?.clone()),put:vi.fn(async(key:Request,value:Response)=>{stored.set(key.url,value.clone());})};
+      vi.stubGlobal("caches",{default:edge});vi.stubGlobal("fetch",async()=>imageResponse());
+      const icon=await cachedSiteIcon(t.env,"https://example.com/");await t.add(icon);
+      const reads=vi.spyOn(t.env.IMAGES_BUCKET!,"get");
+      const first=await t.call(icon,{},false);expect(new Uint8Array(await first.arrayBuffer())).toEqual(png);await Promise.all(t.tasks);expect(reads).toHaveBeenCalledTimes(1);expect(edge.put).toHaveBeenCalledTimes(1);
+      expect(edge.put.mock.calls[0][0].headers.has("cookie")).toBe(false);expect(edge.put.mock.calls[0][1].headers.get("cache-control")).toBe("public, max-age=86400");
+      const cached=await t.call(icon,{},false);expect(new Uint8Array(await cached.arrayBuffer())).toEqual(png);expect(reads).toHaveBeenCalledTimes(1);expect(cached.headers.get("cache-control")).toBe("private, no-cache, must-revalidate");
+      const head=await t.call(icon,{method:"HEAD"},false);expect(head.status).toBe(200);expect(await head.text()).toBe("");expect(reads).toHaveBeenCalledTimes(1);
+      const internal=new URL([...stored.keys()][0]).pathname;expect((await t.call(internal,{},false)).status).toBe(404);
+      const before=edge.match.mock.calls.length;t.sql.exec("UPDATE categories SET visibility='private'");
+      expect((await t.call(icon,{},false)).status).toBe(404);expect(edge.match).toHaveBeenCalledTimes(before);
+      expect((await t.call(icon)).status).toBe(200);expect(reads).toHaveBeenCalledTimes(1);
+      t.sql.exec("UPDATE categories SET visibility='public'; UPDATE entries SET subcategory=NULL");expect((await t.call(icon,{},false)).status).toBe(404);
+      t.sql.exec("UPDATE entries SET subcategory='常用'; UPDATE image_library SET state='deleting'");expect((await t.call(icon)).status).toBe(404);
+    }finally{t.sql.close();}
+  });
+  it("Cache API 缺失或失败时回退 R2，HEAD 未命中不缓存空正文；普通图床仍禁止缓存",async()=>{
+    const t=await setup();try{
+      vi.stubGlobal("fetch",async()=>imageResponse());const icon=await cachedSiteIcon(t.env,"https://example.com/");await t.add(icon);
+      const edge={match:vi.fn(async()=>{throw new Error("cache unavailable");}),put:vi.fn(async()=>{throw new Error("cache full");})};vi.stubGlobal("caches",{default:edge});
+      const head=await t.call(icon,{method:"HEAD"},false);expect(head.status).toBe(200);expect(await head.text()).toBe("");expect(edge.put).not.toHaveBeenCalled();
+      expect((await t.call(icon,{},false)).status).toBe(200);await Promise.all(t.tasks);expect(edge.put).toHaveBeenCalledTimes(1);
+      const ordinary=await (await t.call("/api/admin/images",{method:"POST",body:png})).json() as any;
+      expect((await t.call(ordinary.image.previewUrl)).headers.get("cache-control")).toBe("no-store");
+      const shared=await (await t.call(`/api/admin/images/${ordinary.image.id}`,{method:"PATCH",body:'{"shared":true}'})).json() as any;
+      expect((await t.call(shared.image.shareUrl,{},false)).headers.get("cache-control")).toBe("no-store");
     }finally{t.sql.close();}
   });
   it("手动刷新成功才切换缓存，保留旧图标及旧引用；失败时原缓存仍可用",async()=>{

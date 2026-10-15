@@ -460,7 +460,7 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/api/admin/site-icons") return siteIconAdmin(request, env);
-    if (url.pathname === "/icons" || url.pathname.startsWith("/icons/")) return siteIconFile(request, env);
+    if (url.pathname === "/icons" || url.pathname.startsWith("/icons/")) return siteIconFile(request, env, ctx);
     if (url.pathname === "/api/admin/images" || url.pathname.startsWith("/api/admin/images/")) return imageAdmin(request, env);
     if (["/admin/images", "/admin/images/", "/admin/images/index.html"].includes(url.pathname)) return imagePage(request, env);
     if (url.pathname === "/images" || url.pathname.startsWith("/images/")) return imageShare(request, env);

@@ -169,10 +169,13 @@ export async function imageAdmin(request: Request, env: ImageEnv): Promise<Respo
   }
 }
 
+export function imageHeaders(row: ImageRow, size: number): Headers {
+  return new Headers({"content-type":row.mime,"content-length":String(size),"cache-control":"no-store","x-content-type-options":"nosniff","content-security-policy":"default-src 'none'; sandbox","referrer-policy":"no-referrer","content-disposition":`inline; filename*=UTF-8''${encodeURIComponent(row.name).replace(/['()*]/g,c=>`%${c.charCodeAt(0).toString(16)}`)}`});
+}
 export async function imageResponse(request: Request, env: ImageEnv, row: ImageRow): Promise<Response> {
   if (row.state!=="ready" || !env.IMAGES_BUCKET) return new Response("Not Found",{status:404,headers:{"cache-control":"no-store"}});
   const object=await env.IMAGES_BUCKET.get(row.object_key); if (!object) return new Response("Not Found",{status:404,headers:{"cache-control":"no-store"}});
-  const headers={"content-type":row.mime,"content-length":String(object.size),"cache-control":"no-store","x-content-type-options":"nosniff","content-security-policy":"default-src 'none'; sandbox","referrer-policy":"no-referrer","content-disposition":`inline; filename*=UTF-8''${encodeURIComponent(row.name).replace(/['()*]/g,c=>`%${c.charCodeAt(0).toString(16)}`)}`};
+  const headers=imageHeaders(row,object.size);
   if (request.method==="HEAD") { await object.body.cancel(); return new Response(null,{headers}); }
   return new Response(object.body,{headers});
 }

@@ -1,5 +1,5 @@
 import { hasActiveSession } from "./auth";
-import { detectImage, imageResponse, readLimited, saveImageBytes, type ImageEnv, type ImageRow } from "./image-library";
+import { detectImage, imageHeaders, imageResponse, readLimited, saveImageBytes, type ImageEnv, type ImageRow } from "./image-library";
 
 const PROVIDER = "https://www.faviconextractor.com";
 const MAX_ICON_BYTES = 1024 * 1024;
@@ -112,15 +112,41 @@ export async function siteIconAdmin(request: Request, env: ImageEnv): Promise<Re
   }
 }
 
-export async function siteIconFile(request: Request, env: ImageEnv): Promise<Response> {
+export async function siteIconFile(request: Request, env: ImageEnv, ctx?: ExecutionContext): Promise<Response> {
   const missing=()=>new Response("Not Found",{status:404,headers:{"cache-control":"no-store"}});
   const match=new URL(request.url).pathname.match(/^\/icons\/([a-f0-9]{32})$/);
-  if (!match || !["GET","HEAD"].includes(request.method)) return missing();
+  if (!match || !env.IMAGES_BUCKET || !["GET","HEAD"].includes(request.method)) return missing();
   try {
-    const row=await env.DB.prepare("SELECT * FROM image_library WHERE id = ? AND source_host IS NOT NULL AND state = 'ready'").bind(match[1]).first<ImageRow>();
+    // Keep current permissions in D1; only immutable image bytes may use the edge cache.
+    const row=await env.DB.prepare("SELECT i.*, EXISTS (SELECT 1 FROM entries e JOIN categories c ON c.id = e.category_id WHERE e.icon = ? AND e.visibility = 'public' AND c.visibility = 'public' AND e.subcategory IS NOT NULL AND TRIM(e.subcategory) <> '') AS public_reference FROM image_library i WHERE i.id = ? AND i.source_host IS NOT NULL AND i.state = 'ready'")
+      .bind(`/icons/${match[1]}`,match[1]).first<ImageRow & {public_reference:number}>();
     if (!row) return missing();
-    const publicEntry=await env.DB.prepare("SELECT e.id FROM entries e JOIN categories c ON c.id = e.category_id WHERE e.icon = ? AND e.visibility = 'public' AND c.visibility = 'public' AND e.subcategory IS NOT NULL AND TRIM(e.subcategory) <> '' LIMIT 1").bind(`/icons/${row.id}`).first();
-    if (!publicEntry && !(await hasActiveSession(request,env))) return missing();
-    return await imageResponse(request,env,row);
+    if (!row.public_reference && !(await hasActiveSession(request,env))) return missing();
+    const headers=imageHeaders(row,row.size), etag=`"${row.sha256}"`;
+    // Browsers can retain bytes, but must revalidate authorization on every use.
+    headers.set("cache-control","private, no-cache, must-revalidate");
+    headers.set("etag",etag);
+    if (request.headers.get("if-none-match")?.split(",").some(tag=>tag.trim()==="*" || tag.trim().replace(/^W\//,"")===etag)) {
+      headers.delete("content-length");
+      return new Response(null,{status:304,headers});
+    }
+    const cache=(globalThis.caches as (CacheStorage & {default?:Cache}) | undefined)?.default;
+    // This key is deliberately rejected by the public /icons/{id} route.
+    const cacheKey=new Request(new URL(`/icons/_body/v1/${row.id}/${row.sha256}`,request.url));
+    let response:Response|undefined;
+    if (cache) { try { response=await cache.match(cacheKey); } catch { /* Cache failure falls back to R2. */ } }
+    if (response && response.status!==200) { void response.body?.cancel().catch(()=>{}); response=undefined; }
+    if (!response) {
+      response=await imageResponse(request,env,row);
+      if (!response.ok) return response;
+      if (cache && ctx?.waitUntil && request.method==="GET") {
+        const copy=response.clone(), cacheHeaders=new Headers(copy.headers);
+        cacheHeaders.set("cache-control","public, max-age=86400");
+        const store=async()=>{ await cache.put(cacheKey,new Response(copy.body,{headers:cacheHeaders})); };
+        ctx.waitUntil(store().catch(()=>{}));
+      }
+    }
+    if (request.method==="HEAD") { void response.body?.cancel().catch(()=>{}); return new Response(null,{headers}); }
+    return new Response(response.body,{headers});
   } catch { return missing(); }
 }
