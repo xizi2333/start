@@ -2,7 +2,8 @@ import "./styles.css";
 import { api } from "./api";
 import { isOverdue } from "./reminders";
 import { emojiPool, assignFallbackIcons } from "./icons";
-import { isImageIcon } from "./icon-url";
+import { isImageIcon, iconFromLink } from "./icon-url";
+import { requestSiteIcon } from "./site-icon-client";
 import { layoutToggleMarkup, themeToggleMarkup } from "./appearance";
 import { checkInTiming, renewalDate, subscriptionTiming } from "./reminder-display";
 import { matchingEntries } from "./url-matching";
@@ -199,17 +200,6 @@ function selectedCategory(navigation: NavigationPayload): Category | undefined {
   state.selectedSubcategory = subcategorySelections.has(fallback?.id ?? 0) ? subcategorySelections.get(fallback!.id)!
     : navigation.subcategories.find((subcategory) => subcategory.categoryId === fallback?.id)?.name ?? null;
   return fallback;
-}
-
-function iconFromLink(url: string): string {
-  try {
-    const candidate = /^[a-z][a-z\d+.-]*:\/\//i.test(url.trim()) ? url.trim() : `https://${url.trim()}`;
-    const parsed = new URL(candidate);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
-    return `https://www.faviconextractor.com/favicon/${encodeURIComponent(parsed.hostname)}?larger=true`;
-  } catch {
-    return "";
-  }
 }
 
 function cardIcon(entry: Entry): string {
@@ -1077,12 +1067,11 @@ function bindIconPicker() {
     const originalUrl = siteInput.value, originalIcon = iconInput.value;
     const unchanged = () => siteInput.isConnected && iconInput.isConnected && siteInput.value === originalUrl && iconInput.value === originalIcon;
     try {
-      const result = await api<{iconUrl:string}>("/api/admin/site-icons", {method:"POST",body:JSON.stringify({url:normalized,refresh:true})});
+      const result = await requestSiteIcon(normalized);
       if (!unchanged()) return;
-      if (typeof result.iconUrl!=="string" || !/^\/icons\/[a-f0-9]{32}$/.test(result.iconUrl)) throw new Error("图标响应无效，请检查前后端版本。");
       siteInput.value = normalized;
       setEntryIcon(result.iconUrl);
-      notice("图标已保存到图床，保存站点后生效。");
+      notice(result.hosted ? "图标已保存到图床，保存站点后生效。" : "浏览器已获取图标，暂用第三方链接；尚未保存到图床，保存站点后生效。");
     } catch (caught) {
       if (unchanged()) notice(messageOf(caught),"error");
     } finally {

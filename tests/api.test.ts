@@ -39,6 +39,10 @@ describe("API 响应边界校验", () => {
     await expect(api("/api/admin/subscriptions")).rejects.toThrow("需要登录");
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
+  it("保留结构化 HTTP 状态和业务错误码供特定调用方处理",async()=>{
+    respond(Response.json({error:"来源不可用",code:"ICON_SOURCE_UNAVAILABLE"},{status:502}));
+    await expect(api("/api/admin/site-icons",{method:"POST",body:"{}"})).rejects.toMatchObject({status:502,code:"ICON_SOURCE_UNAVAILABLE"});
+  });
   it("HTTP 200 的 HTML 首页不会被吞成空对象", async () => {
     respond(new Response("<!doctype html><html>首页</html>", { headers: { "content-type": "text/html" } }));
     await expect(api("/api/public/navigation")).rejects.toThrow("/api/public/navigation（HTTP 200） 未返回 JSON");

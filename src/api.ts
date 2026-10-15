@@ -1,4 +1,6 @@
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  constructor(message:string,readonly status?:number,readonly code?:string) { super(message); }
+}
 
 async function readResponse(url: string, options: RequestInit): Promise<{ response: Response; text: string }> {
   const attempts = (options.method ?? "GET").toUpperCase() === "GET" ? 2 : 1;
@@ -36,7 +38,7 @@ export async function api<T>(url: string, options: RequestInit = {}): Promise<T>
   catch { throw new ApiError(`${context} 返回的 JSON 无法解析，请重试并检查接口响应。`); }
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new ApiError(`${context} 返回的数据格式无效。`);
   const data = payload as Record<string, unknown>;
-  if (!response.ok) throw new ApiError(`${context}：${typeof data.error === "string" ? data.error : "请求失败，请稍后重试。"}`);
+  if (!response.ok) throw new ApiError(`${context}：${typeof data.error === "string" ? data.error : "请求失败，请稍后重试。"}`,response.status,typeof data.code==="string"?data.code:undefined);
   const path = url.split("?")[0];
   const method = (options.method ?? "GET").toUpperCase();
   const entryMutation = (method === "POST" && (path === "/api/admin/entries" || path === "/api/admin/entries/batch"))
