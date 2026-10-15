@@ -215,8 +215,8 @@ async function saveEntry(env: Env, payload: Record<string, unknown>, id?: number
   const next = value.interval ? now : null;
   await ensureSubcategory(env, value.categoryId, value.subcategory, now);
   if (id) {
-    await env.DB.prepare("UPDATE entries SET category_id = ?, subcategory = ?, title = ?, url = ?, icon = ?, note = ?, private_note = ?, visibility = ?, reminder_interval_days = ?, reminder_mode = ?, next_reminder_at = CASE WHEN reminder_interval_days IS ? AND reminder_mode IS ? THEN next_reminder_at ELSE ? END, updated_at = ? WHERE id = ?")
-      .bind(value.categoryId, value.subcategory, value.title, value.url, value.icon, value.note, value.privateNote, value.state, value.interval, value.mode, value.interval, value.mode, next, now, id).run();
+    await env.DB.prepare("UPDATE entries SET sort_order = CASE WHEN category_id <> ? OR subcategory IS NOT ? THEN (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM entries WHERE category_id = ?) ELSE sort_order END, category_id = ?, subcategory = ?, title = ?, url = ?, icon = ?, note = ?, private_note = ?, visibility = ?, reminder_interval_days = ?, reminder_mode = ?, next_reminder_at = CASE WHEN reminder_interval_days IS ? AND reminder_mode IS ? THEN next_reminder_at ELSE ? END, updated_at = ? WHERE id = ?")
+      .bind(value.categoryId, value.subcategory, value.categoryId, value.categoryId, value.subcategory, value.title, value.url, value.icon, value.note, value.privateNote, value.state, value.interval, value.mode, value.interval, value.mode, next, now, id).run();
     return json({ ok: true });
   }
   const max = await env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) AS max FROM entries WHERE category_id = ?").bind(value.categoryId).first<DbRow>();
