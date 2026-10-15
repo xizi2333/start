@@ -89,7 +89,7 @@ describe.skipIf(!DatabaseSync)("自动站点图标",()=>{
   it("手动刷新成功才切换缓存，保留旧图标及旧引用；失败时原缓存仍可用",async()=>{
     const t=await setup();try{
       vi.stubGlobal("fetch",async()=>imageResponse());const first=await cachedSiteIcon(t.env,"https://example.com/");
-      const changed=png.slice();changed[changed.length-1]^=1;vi.stubGlobal("fetch",async()=>new Response(changed));
+      const changed=Uint8Array.from(atob("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"),c=>c.charCodeAt(0));vi.stubGlobal("fetch",async()=>new Response(changed));
       const next=await cachedSiteIcon(t.env,"https://example.com/",true);expect(next).not.toBe(first);expect(t.objects.size).toBe(2);expect((await t.call(first)).status).toBe(200);
       vi.stubGlobal("fetch",async()=>new Response("failed",{status:500}));expect((await t.get("https://example.com/",true)).status).toBe(502);expect(await cachedSiteIcon(t.env,"https://example.com/")).toBe(next);
     }finally{t.sql.close();}

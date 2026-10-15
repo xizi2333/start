@@ -16,7 +16,7 @@ root.innerHTML=`<header><a href="/admin" class="back">← 返回导航</a><h1>�
 <ol id="upload-log" aria-live="polite"></ol><button id="retry-uploads" hidden>重试失败图片</button></section>
 <section class="panel"><form id="filters" class="toolbar"><label>搜索<input name="q" maxlength="160" placeholder="图片名称"></label><label>分组<input name="folder" maxlength="80" placeholder="全部分组"></label><label>访问<select name="visibility"><option value="all">全部</option><option value="private">私密</option><option value="shared">已开启外链</option></select></label><button type="submit">查询 / 刷新</button></form>
 <p id="status" role="status"></p><div id="image-grid" class="image-grid"></div><button id="load-more" hidden>加载更多</button></section></main>
-<dialog id="image-dialog"><form id="image-edit"><div class="dialog-heading"><h2>图片详情</h2><button type="button" id="close-dialog" aria-label="关闭">×</button></div><div id="detail-preview"></div><input name="id" type="hidden"><label>名称<input name="name" maxlength="160" required></label><label>分组<input name="folder" maxlength="80"></label><label class="check"><input name="shared" type="checkbox">开启外链（持有链接的人可查看）</label><p>关闭外链会使已发布的链接及使用它的站点图标失效。</p><button type="submit">保存</button></form></dialog>
+<dialog id="image-dialog"><form id="image-edit"><div class="dialog-heading"><h2>图片详情</h2><button type="button" id="close-dialog" aria-label="关闭">×</button></div><div id="detail-preview"></div><input name="id" type="hidden"><label>名称<input name="name" maxlength="160" required></label><label>分组<input name="folder" maxlength="80"></label><label class="check"><input name="shared" type="checkbox">开启外链（持有链接的人可查看）</label><p id="share-help">关闭外链会使已发布的链接及使用它的站点图标失效。</p><button type="submit">保存</button></form></dialog>
 <dialog id="copy-dialog"><h2>复制链接</h2><textarea id="copy-text" readonly rows="4"></textarea><button id="close-copy">关闭</button></dialog>`;
 const el=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
 const status=el("status");
@@ -25,7 +25,7 @@ const message=(error:unknown)=>error instanceof Error?error.message:"操作失�
 function render() {
   el("image-grid").innerHTML=items.map(image=>`<article class="image-card" data-id="${image.id}">
     ${image.state==="ready"?`<button class="image-preview" data-action="edit" aria-label="查看 ${esc(image.name)}"><img src="${image.previewUrl}" loading="lazy" decoding="async" alt="${esc(image.name)}"></button>`:`<div class="image-preview incomplete">${image.state==="uploading"?"上传未完成":image.state==="deleting"?"删除未完成，可重试":"上传失败，可清理"}</div>`}
-    <div class="image-meta"><strong title="${esc(image.name)}">${esc(image.name)}</strong><span>${esc(image.folder||"未分组")} · ${size(image.size)}</span><span class="badge ${image.shared?"shared":""}">${image.shared?"已开启外链":"私密"}</span></div>
+    <div class="image-meta"><strong title="${esc(image.name)}">${esc(image.name)}</strong><span>${esc(image.folder||"未分组")} · ${size(image.size)}</span><span class="badge ${image.shared?"shared":""}">${image.managedIcon?"随导航可见性":image.shared?"已开启外链":"私密"}</span></div>
     <div class="card-buttons">${image.state==="ready"?`<button data-action="edit">管理</button>${image.shared?'<button data-action="copy">链接</button><button data-action="markdown">Markdown</button>':''}<a href="${image.previewUrl}" download="${esc(image.name)}">下载</a>`:""}<button class="danger" data-action="delete">${image.state==="deleting"?"重试删除":"删除"}</button></div></article>`).join("");
   el("load-more").hidden=!cursor;
   if (!items.length) el("image-grid").innerHTML='<p class="empty">暂无图片。</p>';
@@ -51,7 +51,11 @@ function edit(image:LibraryImage) {
   const form=el<HTMLFormElement>("image-edit");
   for(const name of ["id","name","folder"] as const)(form.elements.namedItem(name) as HTMLInputElement).value=image[name];
   (form.elements.namedItem("shared") as HTMLInputElement).checked=image.shared;
-  el("detail-preview").innerHTML=`<img src="${image.previewUrl}" alt="${esc(image.name)}"><p>${size(image.size)} · ${esc(image.mime)} · ${esc(new Date(image.createdAt).toLocaleString())}</p>`;
+  const shareInput=form.elements.namedItem("shared") as HTMLInputElement;
+  shareInput.disabled=image.managedIcon;
+  shareInput.closest("label")!.hidden=image.managedIcon;
+  el("share-help").hidden=image.managedIcon;
+  el("detail-preview").innerHTML=`<img src="${image.previewUrl}" alt="${esc(image.name)}"><p>${size(image.size)} · ${esc(image.mime)} · ${esc(new Date(image.createdAt).toLocaleString())}</p>${image.managedIcon?"<p>站点图标：被公开分类下的公开站点引用时访客可见，其余情况仅管理员可见。删除会使引用它的图标失效。</p>":""}`;
   el<HTMLDialogElement>("image-dialog").showModal();
 }
 el("image-grid").addEventListener("click",async event=>{
@@ -75,7 +79,7 @@ el<HTMLFormElement>("image-edit").addEventListener("submit",async event=>{
   event.preventDefault();if(mutating)return;
   const form=event.currentTarget as HTMLFormElement, data=new FormData(form), id=String(data.get("id")), image=items.find(i=>i.id===id);if(!image)return;
   const shared=data.has("shared");if(shared&&!image.shared&&!confirm("开启外链后，持有链接的人无需登录即可查看这张图片。确认开启？"))return;
-  const payload={name:data.get("name"),folder:data.get("folder"),...(shared!==image.shared?{shared}:{})};
+  const payload={name:data.get("name"),folder:data.get("folder"),...(!image.managedIcon&&shared!==image.shared?{shared}:{})};
   mutating=true;const button=form.querySelector<HTMLButtonElement>('button[type="submit"]')!;button.disabled=true;
   try{const result=await api<{image:LibraryImage}>(`/api/admin/images/${id}`,{method:"PATCH",body:JSON.stringify(payload)});items=items.map(i=>i.id===id?result.image:i);render();el<HTMLDialogElement>("image-dialog").close();status.textContent="已保存。";}
   catch(error){status.textContent=message(error);alert(message(error));}finally{mutating=false;button.disabled=false;}

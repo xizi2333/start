@@ -2,6 +2,7 @@ import "./styles.css";
 import { api } from "./api";
 import { isOverdue } from "./reminders";
 import { emojiPool, assignFallbackIcons } from "./icons";
+import { isImageIcon } from "./icon-url";
 import { layoutToggleMarkup, themeToggleMarkup } from "./appearance";
 import { checkInTiming, renewalDate, subscriptionTiming } from "./reminder-display";
 import { matchingEntries } from "./url-matching";
@@ -213,14 +214,14 @@ function iconFromLink(url: string): string {
 
 function cardIcon(entry: Entry): string {
   const customIcon = entry.icon.trim();
-  const imageUrl = /^https?:\/\//i.test(customIcon) ? customIcon : customIcon ? "" : iconFromLink(entry.url);
+  const imageUrl = isImageIcon(customIcon) ? customIcon : customIcon ? "" : iconFromLink(entry.url);
   if (imageUrl) return `<span class="card-icon"><img src="${escape(imageUrl)}" data-fallback="${escape(fallbackIcons.get(entry.id) || "🔗")}" alt="" loading="lazy" referrerpolicy="no-referrer" /></span>`;
   return `<span class="card-icon" aria-hidden="true">${escape(decodeLegacyEmoji(customIcon) || fallbackIcons.get(entry.id) || "🔗")}</span>`;
 }
 
 function reminderIcon(entry: Entry): string {
   const customIcon = entry.icon.trim();
-  const imageUrl = /^https?:\/\//i.test(customIcon) ? customIcon : customIcon ? "" : iconFromLink(entry.url);
+  const imageUrl = isImageIcon(customIcon) ? customIcon : customIcon ? "" : iconFromLink(entry.url);
   if (imageUrl) return `<img src="${escape(imageUrl)}" data-fallback="${escape(fallbackIcons.get(entry.id) || "🔗")}" alt="" loading="lazy" referrerpolicy="no-referrer" />`;
   return escape(decodeLegacyEmoji(customIcon) || fallbackIcons.get(entry.id) || "🔗");
 }
@@ -406,7 +407,7 @@ function existingEmojiOptions(): { other: string[]; common: string[] } {
   const common: string[] = [];
   for (const entry of entries) {
     const icon = decodeLegacyEmoji(entry.icon.trim());
-    if (!icon || /^https?:\/\//i.test(icon)) continue;
+    if (!icon || isImageIcon(icon)) continue;
     (entry.categoryId === commonCategory?.id ? common : other).push(icon);
   }
   return { other, common };
@@ -421,12 +422,12 @@ function emojiOptions(): string[] {
 function iconPreview(icon: string | null | undefined): string {
   const value = icon?.trim() ?? "";
   if (!value) return `<span class="icon-picker-empty">未选择图标</span>`;
-  if (/^https?:\/\//i.test(value)) return `<img src="${escape(value)}" alt="当前图标" referrerpolicy="no-referrer" />`;
+  if (isImageIcon(value)) return `<img src="${escape(value)}" alt="当前图标" referrerpolicy="no-referrer" />`;
   return `<span class="icon-picker-emoji" aria-label="当前图标">${escape(value)}</span>`;
 }
 
 function iconPicker(icon: string | null | undefined): string {
-  return `<div class="icon-picker"><input id="entry-icon" name="icon" type="hidden" value="${escape(icon)}" /><div id="entry-icon-preview" class="icon-picker-preview" aria-live="polite">${iconPreview(icon)}</div><div class="icon-picker-actions"><button class="icon-picker-button" type="button" data-icon-action="find" title="根据链接自动获取图标" aria-label="自动获取图标">🪄</button><button class="icon-picker-button" type="button" data-icon-action="emoji" title="选择 Emoji 图标" aria-label="选择 Emoji 图标">☺</button><button class="icon-picker-button" type="button" data-icon-action="library" title="从图床选择图标" aria-label="从图床选择图标">▧</button></div></div>`;
+  return `<div class="icon-picker"><input id="entry-icon" name="icon" type="hidden" value="${escape(icon)}" /><div id="entry-icon-preview" class="icon-picker-preview" aria-live="polite">${iconPreview(icon)}</div><div class="icon-picker-actions"><button class="icon-picker-button" type="button" data-icon-action="find" title="重新获取并保存站点图标" aria-label="获取并保存站点图标">🪄</button><button class="icon-picker-button" type="button" data-icon-action="emoji" title="选择 Emoji 图标" aria-label="选择 Emoji 图标">☺</button><button class="icon-picker-button" type="button" data-icon-action="library" title="从图床选择图标" aria-label="从图床选择图标">▧</button></div></div>`;
 }
 
 function entryForm(categories: Category[]): string {
@@ -1010,23 +1011,6 @@ function normalizeSiteUrl(value: string): string | null {
   }
 }
 
-async function imageIsAvailable(url: string): Promise<boolean> {
-  return await new Promise((resolve) => {
-    const image = new Image();
-    const timeout = window.setTimeout(() => finish(false), 6_000);
-    const finish = (available: boolean) => {
-      window.clearTimeout(timeout);
-      image.onload = null;
-      image.onerror = null;
-      resolve(available);
-    };
-    image.onload = () => finish(image.naturalWidth > 0 && image.naturalHeight > 0);
-    image.onerror = () => finish(false);
-    image.referrerPolicy = "no-referrer";
-    image.src = url;
-  });
-}
-
 function setEntryIcon(icon: string) {
   const input = app.querySelector<HTMLInputElement>("#entry-icon");
   const preview = app.querySelector<HTMLDivElement>("#entry-icon-preview");
@@ -1083,21 +1067,24 @@ function bindIconPicker() {
       return;
     }
     const normalized = normalizeSiteUrl(siteInput.value);
-    const iconUrl = normalized ? iconFromLink(normalized) : "";
-    if (!normalized || !iconUrl) {
+    if (!normalized) {
       notice("链接 URL 无效，无法获取图标。", "error");
       return;
     }
     button.disabled = true;
     button.textContent = "…";
+    const iconInput = app.querySelector<HTMLInputElement>("#entry-icon")!;
+    const originalUrl = siteInput.value, originalIcon = iconInput.value;
+    const unchanged = () => siteInput.isConnected && iconInput.isConnected && siteInput.value === originalUrl && iconInput.value === originalIcon;
     try {
-      if (!await imageIsAvailable(iconUrl)) {
-        notice("没有找到该站点的图标，请选择 Emoji。", "error");
-        return;
-      }
+      const result = await api<{iconUrl:string}>("/api/admin/site-icons", {method:"POST",body:JSON.stringify({url:normalized,refresh:true})});
+      if (!unchanged()) return;
+      if (typeof result.iconUrl!=="string" || !/^\/icons\/[a-f0-9]{32}$/.test(result.iconUrl)) throw new Error("图标响应无效，请检查前后端版本。");
       siteInput.value = normalized;
-      setEntryIcon(iconUrl);
-      notice("已获取站点图标。");
+      setEntryIcon(result.iconUrl);
+      notice("图标已保存到图床，保存站点后生效。");
+    } catch (caught) {
+      if (unchanged()) notice(messageOf(caught),"error");
     } finally {
       button.disabled = false;
       button.textContent = "🪄";

@@ -138,6 +138,8 @@ Resend 发件域名的 DNS 记录按 Resend 控制台说明添加到 Cloudflare�
 | `0008_subscriptions.sql` | 订阅到期提醒 |
 | `0009_textdisk.sql` | 文本云盘文件表 |
 | `0010_visitor_feedback.sql` | 访客留言、来源限流和站点审核关联 |
+| `0011_image_library.sql` | R2 图床元数据和分享权限 |
+| `0012_site_icons.sql` | 自动站点图标标记、内容去重和域名缓存 |
 
 功能共用一个 D1，但数据表按用途分开：导航使用 `categories`、`subcategories`、`entries`；认证使用 `admin_sessions` 和 `login_attempts`；邮件使用 `reminder_settings` 和 `reminder_email_deliveries`；订阅使用 `subscriptions`；文本云盘使用 `textdisk_files`；访客留言使用 `visitor_feedback` 和 `feedback_rate_limits`。
 
@@ -198,7 +200,7 @@ node .\node_modules\wrangler\bin\wrangler.js d1 migrations list start --remote
 node .\node_modules\wrangler\bin\wrangler.js d1 migrations apply start --remote
 ```
 
-目标 D1 应包含 `migrations/` 中的全部迁移，当前版本要求包含 `0010_visitor_feedback.sql`。
+目标 D1 应包含 `migrations/` 中的全部迁移，当前版本要求包含 `0012_site_icons.sql`。
 
 ### 3. 配置 Secrets
 
@@ -315,7 +317,7 @@ node .\node_modules\wrangler\bin\wrangler.js deploy
 
    当前 `wrangler.jsonc` 已配置绑定 `IMAGES_BUCKET` → `images`。使用其他桶名时同步修改 `bucket_name`，绑定名保持不变。**不要开启桶的 r2.dev 公开访问或绑定公开域名**；分享通过本站 Worker 的 `/images/…` 路由检查权限，不需要 S3 密钥。
 
-2. 应用 D1 迁移（新表为 `0011_image_library.sql`，不会修改导航数据）：
+2. 应用 D1 迁移（图床需要 `0011_image_library.sql`，自动站点图标还需要 `0012_site_icons.sql`，不会修改已有导航数据）：
 
    ```powershell
    npx.cmd wrangler d1 migrations apply start --remote
@@ -330,6 +332,16 @@ node .\node_modules\wrangler\bin\wrangler.js deploy
 
 4. 打开 `/admin/images/` 上传测试图片，确认默认私密；开启外链后用未登录窗口验证可见，再关闭并刷新验证失效。导航编辑中选择已分享的图标并保存。
 
-没有 R2 绑定或 D1 表时，图床会提示具体配置步骤，导航和文本云盘仍独立使用。不要对 `/images/*` 或 `/api/admin/images*` 配置忽略源站头的强制缓存规则：图片使用 `Cache-Control: no-store`，每次读取检查 D1 权限，换取及时撤销能力，会产生相应的 Worker/D1/R2 请求。列表每页 40 张且懒加载，普通图片预览读取原图，大图较多时仍会增加传输和浏览器解码开销；站点图标建议用“生成图标”上传。
+没有 R2 绑定或 D1 表时，图床会提示具体配置步骤，导航和文本云盘仍独立使用。不要对 `/images/*`、`/icons/*` 或 `/api/admin/images*` 配置忽略源站头的强制缓存规则：图片使用 `Cache-Control: no-store`，每次读取检查 D1 权限，换取及时撤销能力，会产生相应的 Worker/D1/R2 请求。列表每页 40 张且懒加载，普通图片预览读取原图，大图较多时仍会增加传输和浏览器解码开销；站点图标建议用“生成图标”上传。
 
-图床不包含在导航 JSON 备份中，完整备份需同时保存 R2 对象和 D1 的 `image_library` 表；恢复其中一个无法独立恢复图床。当前不提供图床自动备份或迁移工具。
+图床不包含在导航 JSON 备份中，完整备份需同时保存 R2 对象和 D1 的 `image_library`、`site_icon_cache` 表；恢复其中一个无法独立恢复图床。导航备份中的 `/icons/…` 链接依赖原图床和站点域名；跨站迁移还需恢复对应图床对象及元数据。当前不提供图床自动备份或迁移工具。
+
+### 自动保存站点图标（一期）
+
+- 新增站点时留空图标，站点先保存，再通过 Worker 后台任务获取并存入现有 R2。下次加载导航时显示托管图标；当前页面保留原来的外部图标和 Emoji 兜底，不轮询等待。失败不影响站点保存，可在编辑中重试。
+- 编辑弹窗的魔棒按钮会重新获取并保存图标，成功后立即预览，点击“保存站点”才替换该站点的图标。获取失败保留原值；获取期间更改网址、选择其他图标或关闭弹窗，迟到的结果不会覆盖选择。
+- 已有 Emoji、自定义图片链接和手动选择的图床图片均不会被自动覆盖。仅普通新增入口触发后台获取；一期不批量处理已有站点，不处理导入、批量操作或留言收录产生的站点。
+- 图标记录默认归入“站点图标”，按完整域名复用（路径不参与，子域名分别缓存），相同内容仅在自动图标之间去重，不复用普通私密图片。缓存不自动过期，显式点击魔棒可刷新；刷新后其他站点的旧图标保持不变。
+- 自动图标在图床标记“随导航可见性”，无法单独开启普通外链。`/icons/{id}` 仅在至少一个公开分类中的公开且有子分类的站点引用它时向访客提供；其他情况仅管理员可查看。共享图标仍被其他公开站点引用时保持可见。删除站点不删除图标；删除图床图片则立即使引用失效。
+- 复用原来的 `www.faviconextractor.com` 图标来源，仅发送域名，不发送网址路径、查询参数或凭据；只允许同源重定向。获取及响应体读取总计最多 5 秒、1 MiB，按内容校验 PNG/JPEG/GIF/WebP/ICO，拒绝 SVG/HTML；不在 Worker 中转码。主要收益是托管稳定性，不承诺比第三方 CDN 更快。
+- 先执行 `npx.cmd wrangler d1 migrations apply start --remote`，再部署新版。继续使用现有 `IMAGES_BUCKET` 私有桶，无需 KV、新桶或新 Secrets。后台任务失败仅记录通用日志；R2/D1 非跨服务事务，取消表单、刷新失败或异常中断可能留下未引用记录，可在图床手动清理。
