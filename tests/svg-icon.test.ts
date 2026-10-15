@@ -1,5 +1,6 @@
 import {afterEach,describe,expect,it,vi} from "vitest";
 import {svgIconPng} from "../src/svg-icon";
+import {placeholderSvg} from "./icon-placeholder-fixture";
 
 function setup(width=480,height=240,mode:"load"|"error"|"timeout"="load") {
   const draw=vi.fn(),canvas={width:0,height:0,getContext:()=>({drawImage:draw}),toBlob:(callback:(blob:Blob|null)=>void)=>callback(new Blob(["png"],{type:"image/png"}))};
@@ -25,5 +26,9 @@ describe("SVG 图标栅格化",()=>{
   });
   it("解码最多等待 6 秒",async()=>{
     vi.useFakeTimers();const t=setup(48,46,"timeout");const operation=svgIconPng(encoded),check=expect(operation).rejects.toThrow("超时");await vi.advanceTimersByTimeAsync(6001);await check;expect(t.revoke).toHaveBeenCalledTimes(1);
+  });
+  it("占位模板在创建 Blob 图片和 Canvas 之前拒绝",async()=>{
+    const t=setup();await expect(svgIconPng(btoa(placeholderSvg()))).rejects.toMatchObject({code:"ICON_NOT_FOUND",message:"未找到站点图标。"});
+    expect(t.create).not.toHaveBeenCalled();expect(t.draw).not.toHaveBeenCalled();
   });
 });

@@ -1,65 +1,45 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { requestSiteIcon } from "../src/site-icon-client";
-import { iconFromLink } from "../src/icon-url";
-
-const url="https://neoheberg.fr/?lang=en", managed="/icons/0123456789abcdef0123456789abcdef";
-const conversion=vi.hoisted(()=>({svgIconPng:vi.fn()}));
-vi.mock("../src/svg-icon",()=>conversion);
-function browserImage(mode:"load"|"error"|"timeout"="load") {
-  const created:FakeImage[]=[];
-  class FakeImage {
-    onload:(()=>void)|null=null;onerror:(()=>void)|null=null;
-    naturalWidth=32;naturalHeight=32;referrerPolicy="";source="";
-    constructor(){created.push(this);}
-    set src(value:string){this.source=value;if(mode!=="timeout")queueMicrotask(()=>mode==="load"?this.onload?.():this.onerror?.());}
-  }
-  vi.stubGlobal("Image",FakeImage);return created;
-}
-const sourceError=(status=502,code="ICON_SOURCE_UNAVAILABLE")=>Response.json({error:"图标来源请求失败",code},{status});
-afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();conversion.svgIconPng.mockReset();});
-
-describe("手动图标获取浏览器兜底",()=>{
-  it("服务器成功时使用托管 URL，不请求浏览器来源",async()=>{
-    const images=browserImage();const fetcher=vi.fn(async()=>Response.json({iconUrl:managed}));vi.stubGlobal("fetch",fetcher);
-    expect(await requestSiteIcon(url)).toEqual({iconUrl:managed,hosted:true});expect(images).toHaveLength(0);expect(fetcher).toHaveBeenCalledTimes(1);
+import { requestSiteIcon,siteIconPreview } from "../src/site-icon-client";
+const url="https://example.com/",managed="/icons/0123456789abcdef0123456789abcdef";
+const conversion=vi.hoisted(()=>({svgIconPng:vi.fn()}));vi.mock("../src/svg-icon",()=>conversion);
+afterEach(()=>{vi.unstubAllGlobals();conversion.svgIconPng.mockReset();});
+describe("手动图标获取和已验证预览",()=>{
+  it("服务器确认保存成功才使用托管链接",async()=>{
+    const fetcher=vi.fn(async()=>Response.json({iconUrl:managed}));vi.stubGlobal("fetch",fetcher);
+    expect(await requestSiteIcon(url)).toEqual({iconUrl:managed});expect(fetcher).toHaveBeenCalledTimes(1);
   });
-  it.each([502,504])("来源故障 HTTP %s 时仅使用浏览器验证成功的固定来源链接",async status=>{
-    const images=browserImage();vi.stubGlobal("fetch",async()=>sourceError(status));
-    expect(await requestSiteIcon(url)).toEqual({iconUrl:"https://www.faviconextractor.com/favicon/neoheberg.fr?larger=true",hosted:false});
-    expect(images).toHaveLength(1);expect(images[0].referrerPolicy).toBe("no-referrer");expect(images[0].onload).toBeNull();expect(images[0].onerror).toBeNull();
+  it.each([404,502,504])("HTTP %s 不再用浏览器能显示的图片兜底",async status=>{
+    const ImageSpy=vi.fn();vi.stubGlobal("Image",ImageSpy);
+    vi.stubGlobal("fetch",async()=>Response.json({error:"未找到站点图标。",code:status===404?"ICON_NOT_FOUND":"ICON_SOURCE_UNAVAILABLE"},{status}));
+    await expect(requestSiteIcon(url)).rejects.toMatchObject({status});expect(ImageSpy).not.toHaveBeenCalled();
   });
-  it("浏览器也加载失败时保留来源错误，让编辑器保留原图标",async()=>{
-    browserImage("error");vi.stubGlobal("fetch",async()=>sourceError());await expect(requestSiteIcon(url)).rejects.toMatchObject({code:"ICON_SOURCE_UNAVAILABLE"});
+  it("拒绝服务端返回非托管地址",async()=>{
+    vi.stubGlobal("fetch",async()=>Response.json({iconUrl:"https://www.faviconextractor.com/favicon/example.com"}));
+    await expect(requestSiteIcon(url)).rejects.toThrow("图标响应无效");
   });
-  it("登录、CSRF、格式、大小、存储错误以及无明确来源标记的 502 不进入兜底",async()=>{
-    const images=browserImage();
-    for(const status of [400,401,403,413,415,503]){
-      vi.stubGlobal("fetch",async()=>sourceError(status));await expect(requestSiteIcon(url)).rejects.toMatchObject({status});
-    }
-    vi.stubGlobal("fetch",async()=>sourceError(502,"UNRELATED_FAILURE"));await expect(requestSiteIcon(url)).rejects.toMatchObject({status:502});expect(images).toHaveLength(0);
-  });
-  it("拒绝服务端返回不受信任的 URL，来源地址只包含域名",async()=>{
-    const images=browserImage();vi.stubGlobal("fetch",async()=>Response.json({iconUrl:"https://other.example/arbitrary.png"}));
-    await expect(requestSiteIcon(url)).rejects.toThrow("图标响应无效");expect(images).toHaveLength(0);
-    expect(iconFromLink(url)).not.toContain("lang");expect(iconFromLink("file:///private")).toBe("");
-  });
-  it("浏览器兜底最多等待 6 秒，迟到的加载事件已被解除",async()=>{
-    vi.useFakeTimers();const images=browserImage("timeout");vi.stubGlobal("fetch",async()=>sourceError());
-    const request=requestSiteIcon(url);const check=expect(request).rejects.toMatchObject({status:502});
-    await vi.advanceTimersByTimeAsync(6001);await check;expect(images[0].onload).toBeNull();expect(images[0].onerror).toBeNull();
-  });
-  it("SVG 转换为 PNG 后回传，同样只有保存成功才返回托管 URL",async()=>{
-    const png=new Blob(["PNG conversion test"],{type:"image/png"}),images=browserImage();conversion.svgIconPng.mockResolvedValue(png);
+  it("SVG 转 PNG 并成功保存后才返回托管 URL",async()=>{
+    const png=new Blob(["png"],{type:"image/png"});conversion.svgIconPng.mockResolvedValue(png);
     const fetcher=vi.fn().mockResolvedValueOnce(Response.json({conversion:{mime:"image/svg+xml",base64:"PHN2Zy8+"}})).mockResolvedValueOnce(Response.json({iconUrl:managed}));vi.stubGlobal("fetch",fetcher);
-    expect(await requestSiteIcon(url)).toEqual({iconUrl:managed,hosted:true});expect(conversion.svgIconPng).toHaveBeenCalledWith("PHN2Zy8+");
-    expect(fetcher).toHaveBeenCalledTimes(2);expect(images).toHaveLength(0);
-    expect(fetcher.mock.calls[1][1]).toMatchObject({body:png,headers:expect.objectContaining({"content-type":"image/png","x-icon-url":encodeURIComponent(url)})});
+    expect(await requestSiteIcon(url)).toEqual({iconUrl:managed});expect(fetcher.mock.calls[1][1]).toMatchObject({body:png,headers:expect.objectContaining({"content-type":"image/png"})});
   });
-  it("转换失败或 PNG 保存失败都保留错误，不改用未保存的数据",async()=>{
-    browserImage();const source=()=>Response.json({conversion:{mime:"image/svg+xml",base64:"PHN2Zy8+"}});
-    const fetcher=vi.fn(async()=>source());vi.stubGlobal("fetch",fetcher);conversion.svgIconPng.mockRejectedValue(new Error("SVG 无法解码"));
-    await expect(requestSiteIcon(url)).rejects.toThrow("SVG 无法解码");expect(fetcher).toHaveBeenCalledTimes(1);
+  it("转换失败和保存失败不回填未验证图标",async()=>{
+    const source=()=>Response.json({conversion:{mime:"image/svg+xml",base64:"PHN2Zy8+"}});const fetcher=vi.fn(async()=>source());vi.stubGlobal("fetch",fetcher);
+    conversion.svgIconPng.mockRejectedValue(new Error("SVG 无法解码"));await expect(requestSiteIcon(url)).rejects.toThrow("SVG 无法解码");expect(fetcher).toHaveBeenCalledTimes(1);
     conversion.svgIconPng.mockResolvedValue(new Blob(["png"],{type:"image/png"}));fetcher.mockReset().mockResolvedValueOnce(source()).mockResolvedValueOnce(Response.json({error:"保存失败"},{status:503}));
-    await expect(requestSiteIcon(url)).rejects.toMatchObject({status:503});expect(fetcher).toHaveBeenCalledTimes(2);
+    await expect(requestSiteIcon(url)).rejects.toMatchObject({status:503});
+  });
+  it("预览返回已验证的图片 Blob，只读请求不会上传保存",async()=>{
+    const fetcher=vi.fn(async(_input:RequestInfo|URL,_options:RequestInit)=>Response.json({preview:{mime:"image/png",base64:btoa("image preview bytes")}}));vi.stubGlobal("fetch",fetcher);
+    const blob=await siteIconPreview(url);expect(blob.type).toBe("image/png");expect(await blob.text()).toBe("image preview bytes");
+    expect(fetcher).toHaveBeenCalledTimes(1);expect(JSON.parse(String(fetcher.mock.calls[0][1].body))).toEqual({url,preview:true});
+  });
+  it("SVG 预览只转换不上传；占位和非法数据不返回可显示结果",async()=>{
+    const png=new Blob(["png"],{type:"image/png"});conversion.svgIconPng.mockResolvedValue(png);
+    const fetcher=vi.fn().mockResolvedValue(Response.json({preview:{mime:"image/svg+xml",base64:"PHN2Zy8+"}}));vi.stubGlobal("fetch",fetcher);
+    expect(await siteIconPreview(url)).toBe(png);expect(fetcher).toHaveBeenCalledTimes(1);
+    fetcher.mockResolvedValue(Response.json({error:"未找到站点图标。",code:"ICON_NOT_FOUND"},{status:404}));await expect(siteIconPreview(url)).rejects.toMatchObject({code:"ICON_NOT_FOUND"});
+    for(const preview of [{mime:"text/html",base64:btoa("<html>")},{mime:"image/png",base64:"%invalid"},{mime:"image/png",base64:""}]){
+      fetcher.mockResolvedValue(Response.json({preview}));await expect(siteIconPreview(url)).rejects.toThrow();
+    }
   });
 });

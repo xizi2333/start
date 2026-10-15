@@ -1,4 +1,5 @@
 import { hasActiveSession } from "./auth";
+import { isIconPlaceholder } from "./icon-placeholder";
 import { detectImage, imageHeaders, imageResponse, readLimited, saveImageBytes, type ImageEnv, type ImageRow } from "./image-library";
 
 const PROVIDER = "https://www.faviconextractor.com";
@@ -55,6 +56,7 @@ async function download(host: string): Promise<Uint8Array<ArrayBuffer>> {
           url = next;
           continue;
         }
+        if ([404,410].includes(response.status)) throw new IconError("未找到站点图标。",404,false,"ICON_NOT_FOUND");
         if (!response.ok) throw new IconError(`图标来源请求失败（HTTP ${response.status}），不代表站点没有图标。请稍后重试。`,502,
           [408,425,500,502,503,504].includes(response.status) && !response.headers.has("retry-after"),"ICON_SOURCE_UNAVAILABLE");
         let bytes:Uint8Array<ArrayBuffer>;
@@ -64,6 +66,7 @@ async function download(host: string): Promise<Uint8Array<ArrayBuffer>> {
           if (caught instanceof Error && /文件为空/.test(caught.message)) throw new IconError("图标来源返回空文件。",415);
           throw caught;
         }
+        if (isIconPlaceholder(bytes)) throw new IconError("未找到站点图标。",404,false,"ICON_NOT_FOUND");
         if (!detectImage(bytes)) {
           if (svgImage(bytes)) throw new SvgIcon(bytes);
           throw new IconError("图标格式无效，仅支持 PNG、JPEG、GIF、WebP、ICO，SVG 需转换。",415);
@@ -145,7 +148,16 @@ export async function siteIconAdmin(request: Request, env: ImageEnv): Promise<Re
       return json({iconUrl:await saveSiteIcon(env,host,bytes)});
     }
     const payload=JSON.parse(new TextDecoder().decode(await readLimited(request,4096)));
-    if (!payload || typeof payload!=="object" || Array.isArray(payload) || (payload.refresh!==undefined && typeof payload.refresh!=="boolean")) return json({error:"请求格式无效。"},400);
+    if (!payload || typeof payload!=="object" || Array.isArray(payload) || (payload.refresh!==undefined && typeof payload.refresh!=="boolean") || (payload.preview!==undefined && typeof payload.preview!=="boolean")) return json({error:"请求格式无效。"},400);
+    if (payload.preview===true) {
+      try {
+        const bytes=await download(hostname(payload.url));
+        return json({preview:{mime:detectImage(bytes)!.mime,base64:base64(bytes)}});
+      } catch (caught) {
+        if (caught instanceof SvgIcon) return json({preview:{mime:"image/svg+xml",base64:base64(caught.bytes)}});
+        throw caught;
+      }
+    }
     return json({iconUrl:await cachedSiteIcon(env,payload.url,payload.refresh===true)});
   } catch (caught) {
     // Raw SVG is returned only as JSON data to the authenticated editor, never served or stored as an image/document.

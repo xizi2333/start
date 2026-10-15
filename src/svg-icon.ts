@@ -1,9 +1,13 @@
+import { ApiError } from "./api";
+import { isIconPlaceholder } from "./icon-placeholder";
+
 export async function svgIconPng(encoded:string):Promise<Blob> {
   if (!encoded || encoded.length>Math.ceil(1024*1024/3)*4) throw new Error("SVG 图标超过大小限制。");
   let bytes:Uint8Array<ArrayBuffer>;
   try { bytes=Uint8Array.from(atob(encoded),char=>char.charCodeAt(0)); }
   catch { throw new Error("SVG 图标数据无效。"); }
   if (bytes.length>1024*1024) throw new Error("SVG 图标超过大小限制。");
+  if (isIconPlaceholder(bytes)) throw new ApiError("未找到站点图标。",404,"ICON_NOT_FOUND");
   const objectUrl=URL.createObjectURL(new Blob([bytes],{type:"image/svg+xml"}));
   const image=new Image();
   try {

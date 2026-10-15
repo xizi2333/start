@@ -1,0 +1,18 @@
+import {describe,expect,it} from "vitest";
+import {isIconPlaceholder} from "../src/icon-placeholder";
+import {providerIconSite} from "../src/icon-url";
+import {placeholderSvg} from "./icon-placeholder-fixture";
+const check=(source:string)=>isIconPlaceholder(new TextEncoder().encode(source));
+describe("第三方占位图识别",()=>{
+  it("识别实际灰底字母模板及空白、引号、颜色缩写变化",()=>{
+    for(const letter of ["G","A","7"])expect(check(placeholderSvg(letter))).toBe(true);
+    expect(check(placeholderSvg().replaceAll('"',"'").replace("#cccccc","#ccc").replace("#000000","#000").replace(/\n\s*/g,""))).toBe(true);
+  });
+  it("不把正常字母 Logo、图形 SVG 或 HTML 当作占位模板",()=>{
+    for(const source of [placeholderSvg("GO"),placeholderSvg().replace('width="100"','width="48"'),placeholderSvg().replace("#cccccc","#ffffff"),placeholderSvg().replace("</svg>",'<path d="M0 0h10v10z"/></svg>'),'<svg xmlns="http://www.w3.org/2000/svg"><text>G</text></svg>',"<html>G</html>"])expect(check(source)).toBe(false);
+  });
+  it("仅识别本站所用图标服务的固定来源链接",()=>{
+    expect(providerIconSite("https://www.faviconextractor.com/favicon/go.sssc.nyc.mn?larger=true")).toBe("https://go.sssc.nyc.mn/");
+    for(const value of ["🌐","/icons/0123456789abcdef0123456789abcdef","https://other.example/favicon/site.example","https://www.faviconextractor.com/favicon/site.example%2Fevil"])expect(providerIconSite(value)).toBeNull();
+  });
+});

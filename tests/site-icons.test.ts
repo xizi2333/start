@@ -3,6 +3,7 @@ import { createSession } from "../src/auth";
 import { cachedSiteIcon } from "../src/site-icons";
 import { saveImageBytes, type ImageBucket } from "../src/image-library";
 import worker, { type Env } from "../src/worker";
+import { placeholderSvg } from "./icon-placeholder-fixture";
 
 const sqliteModule="node:sqlite", fsModule="node:fs";
 const {DatabaseSync}=await import(sqliteModule).catch(()=>({DatabaseSync:null}));
@@ -194,7 +195,7 @@ describe.skipIf(!DatabaseSync)("自动站点图标",()=>{
   });
   it("来源拒绝、限流和 Retry-After 不重试；格式和大小校验失败不给浏览器兜底标记",async()=>{
     const t=await setup();try{
-      for(const [status,headers] of [[403,{}],[404,{}],[429,{}],[503,{"retry-after":"60"}]] as const){
+      for(const [status,headers] of [[403,{}],[429,{}],[503,{"retry-after":"60"}]] as const){
         const fetcher=vi.fn(async()=>new Response(null,{status,headers}));vi.stubGlobal("fetch",fetcher);
         const response=await t.get();expect(response.status).toBe(502);expect(await response.json()).toMatchObject({code:"ICON_SOURCE_UNAVAILABLE",error:expect.stringContaining(`HTTP ${status}`)});expect(fetcher).toHaveBeenCalledTimes(1);
       }
@@ -240,6 +241,34 @@ describe.skipIf(!DatabaseSync)("自动站点图标",()=>{
       expect((await upload(png,true,{"x-icon-url":encodeURIComponent("http://127.0.0.1/")})).status).toBe(400);
       expect((await upload(png,true,{"x-icon-url":"%invalid"})).status).toBe(400);
       expect((await upload(new Uint8Array(1024*1024+1))).status).toBe(400);expect(t.objects.size).toBe(0);
+    }finally{t.sql.close();}
+  });
+  it.each([200,404,410])("来源 HTTP %s 的占位图统一提示不存在，不返回转换数据、不入库",async status=>{
+    const t=await setup();try{
+      const fetcher=vi.fn(async()=>new Response(placeholderSvg(),{status,headers:{"content-type":"image/svg+xml"}}));vi.stubGlobal("fetch",fetcher);
+      for(const preview of [false,true]){
+        fetcher.mockClear();const result=await t.call("/api/admin/site-icons",{method:"POST",body:JSON.stringify({url:"https://go.sssc.nyc.mn/",preview})});
+        expect(result.status).toBe(404);expect(await result.json()).toEqual({error:"未找到站点图标。",code:"ICON_NOT_FOUND"});expect(fetcher).toHaveBeenCalledTimes(1);
+      }
+      expect(t.objects.size).toBe(0);expect(t.sql.prepare("SELECT COUNT(*) n FROM image_library").get().n).toBe(0);
+    }finally{t.sql.close();}
+  });
+  it("已存旧图标链接的预览只读且先验证，正常 PNG/SVG 可预览但不自动保存",async()=>{
+    const t=await setup();try{
+      for(const [bytes,mime] of [[png,"image/png"],['<svg xmlns="http://www.w3.org/2000/svg" width="48" height="46"><text>G</text></svg>',"image/svg+xml"]] as const){
+        vi.stubGlobal("fetch",async()=>new Response(bytes,{headers:{"content-type":mime}}));
+        const response=await t.call("/api/admin/site-icons",{method:"POST",body:JSON.stringify({url:"https://example.com/",preview:true})});
+        expect(response.status).toBe(200);expect(await response.json()).toMatchObject({preview:{mime,base64:expect.any(String)}});
+      }
+      expect(t.objects.size).toBe(0);expect(t.sql.prepare("SELECT COUNT(*) n FROM image_library").get().n).toBe(0);
+      expect((await t.call("/api/admin/site-icons",{method:"POST",body:JSON.stringify({url:"https://example.com/",preview:true})},false)).status).toBe(401);
+    }finally{t.sql.close();}
+  });
+  it("后台遇到占位图不回写站点图标",async()=>{
+    const t=await setup();try{
+      vi.spyOn(console,"warn").mockImplementation(()=>{});vi.stubGlobal("fetch",async()=>new Response(placeholderSvg()));
+      expect((await t.add()).status).toBe(201);await Promise.all(t.tasks);
+      expect(t.sql.prepare("SELECT icon FROM entries").get().icon).toBe("");expect(t.objects.size).toBe(0);
     }finally{t.sql.close();}
   });
 });
