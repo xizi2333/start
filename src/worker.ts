@@ -268,6 +268,15 @@ function orderedIds(value: unknown): number[] | null {
   return new Set(normalized).size === normalized.length ? normalized : null;
 }
 
+export async function deleteSubcategory(env: Env, id: number): Promise<Response> {
+  const result = await env.DB.prepare("DELETE FROM subcategories WHERE id = ? AND NOT EXISTS (SELECT 1 FROM entries WHERE entries.category_id = subcategories.category_id AND subcategories.name = entries.subcategory)").bind(id).run();
+  if (!result.meta.changes) {
+    const existing = await env.DB.prepare("SELECT id FROM subcategories WHERE id = ?").bind(id).first<DbRow>();
+    return existing ? error("请先移动或删除该子分类下的站点。", 409) : error("子分类不存在。", 404);
+  }
+  return json({ ok: true });
+}
+
 export async function saveOrder(env: Env, table: "categories" | "entries" | "subcategories", ids: number[], categoryId?: number): Promise<Response> {
   const query = table !== "categories"
     ? env.DB.prepare(`SELECT id FROM ${table} WHERE category_id = ? ORDER BY sort_order, id`).bind(categoryId)
@@ -378,6 +387,7 @@ async function adminApi(request: Request, env: Env, path: string): Promise<Respo
     const id = subcategoryMatch[1] ? Number(subcategoryMatch[1]) : undefined;
     if (!id && request.method === "POST") return saveSubcategory(env, (await body(request)) ?? {});
     if (id && request.method === "PUT") return saveSubcategory(env, (await body(request)) ?? {}, id);
+    if (id && request.method === "DELETE") return deleteSubcategory(env, id);
   }
   const categoryMatch = path.match(/^\/api\/admin\/categories(?:\/(\d+))?$/);
   if (categoryMatch) {

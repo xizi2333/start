@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import worker, { saveOrder, type Env } from "../src/worker";
+import worker, { deleteSubcategory, saveOrder, type Env } from "../src/worker";
 
 function environment() {
   const queries: Array<{ sql: string; values: unknown[] }> = [];
@@ -31,5 +31,26 @@ describe("子分类排序", () => {
     const { env } = environment();
     const response = await worker.fetch(new Request("https://nav.example/api/admin/subcategories/reorder", { method: "POST", headers: { origin: "https://nav.example" }, body: JSON.stringify({ categoryId: 3, ids: [12, 11] }) }), env, {} as ExecutionContext);
     expect(response.status).toBe(401);
+  });
+
+  it("删除空子分类仅删除该子分类，不删除站点", async () => {
+    const queries: string[] = [];
+    const env = { DB: { prepare(sql: string) { queries.push(sql); return { bind: () => ({ run: async () => ({ meta: { changes: 1 } }) }) }; } } } as unknown as Env;
+    expect((await deleteSubcategory(env, 12)).status).toBe(200);
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toContain("NOT EXISTS");
+    expect(queries[0]).not.toContain("DELETE FROM entries");
+  });
+
+  it("有站点的子分类拒绝删除，不存在的子分类返回 404", async () => {
+    for (const existing of [true, false]) {
+      const env = { DB: { prepare() { return { bind: () => ({ run: async () => ({ meta: { changes: 0 } }), first: async () => existing ? { id: 12 } : null }) }; } } } as unknown as Env;
+      expect((await deleteSubcategory(env, 12)).status).toBe(existing ? 409 : 404);
+    }
+  });
+
+  it("访客不能删除子分类", async () => {
+    const { env } = environment();
+    expect((await worker.fetch(new Request("https://nav.example/api/admin/subcategories/12", { method: "DELETE", headers: { origin: "https://nav.example" } }), env, {} as ExecutionContext)).status).toBe(401);
   });
 });
