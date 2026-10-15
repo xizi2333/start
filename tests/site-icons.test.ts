@@ -212,4 +212,34 @@ describe.skipIf(!DatabaseSync)("自动站点图标",()=>{
       const result=await operation;expect(result.status).toBe(504);expect(await result.json()).toMatchObject({code:"ICON_SOURCE_UNAVAILABLE"});expect(calls).toBe(2);
     }finally{t.sql.close();}
   });
+  it("SVG 来源作为 JSON 转换数据交给已登录编辑器，仅转换后的 PNG 才存入图床",async()=>{
+    const t=await setup();try{
+      const svg='<?xml version="1.0"?><!-- icon --><svg xmlns="http://www.w3.org/2000/svg" width="48" height="46"><path fill="#863bff" d="M0 0h48v46H0z"/></svg>';
+      const fetcher=vi.fn(async()=>new Response(svg,{headers:{"content-type":"image/png"}}));vi.stubGlobal("fetch",fetcher);
+      const source=await t.get("https://d-vps.com/",true);expect(source.status).toBe(200);
+      expect(source.headers.get("content-type")).toContain("application/json");expect(source.headers.get("cache-control")).toBe("no-store");
+      const data=await source.json() as any;expect(data.conversion.mime).toBe("image/svg+xml");expect(atob(data.conversion.base64)).toBe(svg);expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(t.objects.size).toBe(0);expect(t.sql.prepare("SELECT COUNT(*) n FROM image_library").get().n).toBe(0);
+      const converted=await t.call("/api/admin/site-icons",{method:"POST",body:png,headers:{"content-type":"image/png","x-icon-url":encodeURIComponent("https://d-vps.com/")}});
+      expect(converted.status).toBe(200);const {iconUrl}=await converted.json() as any;
+      expect(iconUrl).toMatch(/^\/icons\/[a-f0-9]{32}$/);expect(t.objects.size).toBe(1);
+      expect(t.sql.prepare("SELECT mime,folder,source_host FROM image_library").get()).toMatchObject({mime:"image/png",folder:"站点图标",source_host:"d-vps.com"});
+      expect(await cachedSiteIcon(t.env,"https://d-vps.com/new")).toBe(iconUrl);expect(fetcher).toHaveBeenCalledTimes(1);
+      expect((await t.call(iconUrl,{},false)).status).toBe(404);await t.add(iconUrl,"https://d-vps.com/");expect((await t.call(iconUrl,{},false)).status).toBe(200);
+      expect((await t.call("/api/admin/images",{method:"POST",body:svg})).status).toBe(415);
+    }finally{t.sql.close();}
+  });
+  it("SVG 转换不放行 HTML、DOCTYPE 或原始 SVG 上传；PNG 回传保留鉴权和来源检查",async()=>{
+    const t=await setup();try{
+      for(const content of ['<html><svg xmlns="http://www.w3.org/2000/svg"/></html>','<!DOCTYPE svg><svg xmlns="http://www.w3.org/2000/svg"/>']){
+        vi.stubGlobal("fetch",async()=>new Response(content,{headers:{"content-type":"image/svg+xml"}}));expect((await t.get()).status).toBe(415);
+      }
+      const upload=(bytes:BodyInit=png,admin=true,headers:Record<string,string>={})=>t.call("/api/admin/site-icons",{method:"POST",body:bytes,headers:{"content-type":"image/png","x-icon-url":encodeURIComponent("https://d-vps.com/"),...headers}},admin);
+      expect((await upload(png,false)).status).toBe(401);expect((await upload(png,true,{origin:"https://evil.example"})).status).toBe(403);
+      expect((await upload('<svg xmlns="http://www.w3.org/2000/svg"/>')).status).toBe(415);
+      expect((await upload(png,true,{"x-icon-url":encodeURIComponent("http://127.0.0.1/")})).status).toBe(400);
+      expect((await upload(png,true,{"x-icon-url":"%invalid"})).status).toBe(400);
+      expect((await upload(new Uint8Array(1024*1024+1))).status).toBe(400);expect(t.objects.size).toBe(0);
+    }finally{t.sql.close();}
+  });
 });

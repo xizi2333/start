@@ -18,7 +18,13 @@ function browserCanLoad(url: string): Promise<boolean> {
 
 export async function requestSiteIcon(url: string): Promise<{iconUrl:string;hosted:boolean}> {
   try {
-    const result=await api<{iconUrl:string}>("/api/admin/site-icons",{method:"POST",body:JSON.stringify({url,refresh:true})});
+    let result=await api<{iconUrl?:string;conversion?:{mime?:string;base64?:string}}>("/api/admin/site-icons",{method:"POST",body:JSON.stringify({url,refresh:true})});
+    if (result.conversion) {
+      if (result.conversion.mime!=="image/svg+xml" || typeof result.conversion.base64!=="string") throw new Error("图标转换响应无效。");
+      const {svgIconPng}=await import("./svg-icon");
+      const png=await svgIconPng(result.conversion.base64);
+      result=await api<{iconUrl:string}>("/api/admin/site-icons",{method:"POST",body:png,headers:{"content-type":"image/png","x-icon-url":encodeURIComponent(url)}});
+    }
     if (typeof result.iconUrl!=="string" || !/^\/icons\/[a-f0-9]{32}$/.test(result.iconUrl)) throw new Error("图标响应无效，请检查前后端版本。");
     return {iconUrl:result.iconUrl,hosted:true};
   } catch (caught) {

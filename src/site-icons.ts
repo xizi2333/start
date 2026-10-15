@@ -7,6 +7,19 @@ const TIMEOUT_MS = 5000;
 class IconError extends Error {
   constructor(message: string, readonly status = 502, readonly retryable = false, readonly code?:string) { super(message); }
 }
+class SvgIcon extends IconError {
+  constructor(readonly bytes:Uint8Array<ArrayBuffer>) { super("SVG 图标需要由浏览器转换后保存。",415); }
+}
+function svgImage(bytes:Uint8Array):boolean {
+  // Detect a UTF-8 SVG root, never an HTML page containing an inline SVG.
+  const prefix=new TextDecoder().decode(bytes.subarray(0,4096)).replace(/^\uFEFF/,"");
+  return /^\s*(?:<\?xml\s[^?]*\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg(?:\s|>)/i.test(prefix);
+}
+function base64(bytes:Uint8Array):string {
+  let binary="";
+  for (let offset=0;offset<bytes.length;offset+=32768) binary+=String.fromCharCode(...bytes.subarray(offset,offset+32768));
+  return btoa(binary);
+}
 const json = (value: unknown, status = 200) => Response.json(value, {status, headers:{"cache-control":"no-store"}});
 
 function hostname(value: unknown): string {
@@ -51,7 +64,10 @@ async function download(host: string): Promise<Uint8Array<ArrayBuffer>> {
           if (caught instanceof Error && /文件为空/.test(caught.message)) throw new IconError("图标来源返回空文件。",415);
           throw caught;
         }
-        if (!detectImage(bytes)) throw new IconError("图标格式无效，仅支持 PNG、JPEG、GIF、WebP、ICO。",415);
+        if (!detectImage(bytes)) {
+          if (svgImage(bytes)) throw new SvgIcon(bytes);
+          throw new IconError("图标格式无效，仅支持 PNG、JPEG、GIF、WebP、ICO，SVG 需转换。",415);
+        }
         return bytes;
       }
       throw new IconError("图标来源重定向无效。");
@@ -81,6 +97,12 @@ async function download(host: string): Promise<Uint8Array<ArrayBuffer>> {
 }
 
 const pending = new WeakMap<D1Database,Map<string,Promise<string>>>();
+async function saveSiteIcon(env:ImageEnv,host:string,bytes:Uint8Array<ArrayBuffer>):Promise<string> {
+  const {row}=await saveImageBytes(env,bytes,{name:host,folder:"站点图标",sourceHost:host});
+  await env.DB.prepare("INSERT INTO site_icon_cache (hostname, image_id, updated_at) SELECT ?, id, ? FROM image_library WHERE id = ? AND state = 'ready' ON CONFLICT(hostname) DO UPDATE SET image_id = excluded.image_id, updated_at = excluded.updated_at")
+    .bind(host,Date.now(),row.id).run();
+  return `/icons/${row.id}`;
+}
 export async function cachedSiteIcon(env: ImageEnv, url: string, refresh = false): Promise<string> {
   if (!env.IMAGES_BUCKET) throw new IconError("图床尚未配置 IMAGES_BUCKET。",503);
   const host = hostname(url);
@@ -95,10 +117,7 @@ export async function cachedSiteIcon(env: ImageEnv, url: string, refresh = false
       if (cached) return `/icons/${cached.id}`;
     }
     const bytes = await download(host);
-    const {row} = await saveImageBytes(env,bytes,{name:host,folder:"站点图标",sourceHost:host});
-    await env.DB.prepare("INSERT INTO site_icon_cache (hostname, image_id, updated_at) SELECT ?, id, ? FROM image_library WHERE id = ? AND state = 'ready' ON CONFLICT(hostname) DO UPDATE SET image_id = excluded.image_id, updated_at = excluded.updated_at")
-      .bind(host,Date.now(),row.id).run();
-    return `/icons/${row.id}`;
+    return saveSiteIcon(env,host,bytes);
   })();
   tasks.set(host,task);
   try { return await task; } finally { if (tasks.get(host)===task) tasks.delete(host); }
@@ -118,12 +137,21 @@ export async function siteIconAdmin(request: Request, env: ImageEnv): Promise<Re
   if (request.headers.get("origin") !== new URL(request.url).origin) return json({error:"请求来源无效。"},403);
   if (request.method !== "POST") return json({error:"不支持的操作。"},405);
   try {
+    if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase()==="image/png") {
+      if (!env.IMAGES_BUCKET) throw new IconError("图床尚未配置 IMAGES_BUCKET。",503);
+      const host=hostname(decodeURIComponent(request.headers.get("x-icon-url")??""));
+      const bytes=await readLimited(request,MAX_ICON_BYTES);
+      if (detectImage(bytes)?.mime!=="image/png") throw new IconError("转换结果必须是有效的 PNG 图片。",415);
+      return json({iconUrl:await saveSiteIcon(env,host,bytes)});
+    }
     const payload=JSON.parse(new TextDecoder().decode(await readLimited(request,4096)));
     if (!payload || typeof payload!=="object" || Array.isArray(payload) || (payload.refresh!==undefined && typeof payload.refresh!=="boolean")) return json({error:"请求格式无效。"},400);
     return json({iconUrl:await cachedSiteIcon(env,payload.url,payload.refresh===true)});
   } catch (caught) {
+    // Raw SVG is returned only as JSON data to the authenticated editor, never served or stored as an image/document.
+    if (caught instanceof SvgIcon) return json({conversion:{mime:"image/svg+xml",base64:base64(caught.bytes)}});
     if (caught instanceof IconError) return json({error:caught.message,...(caught.code?{code:caught.code}:{})},caught.status);
-    if (caught instanceof SyntaxError || caught instanceof Error && /大小限制|文件为空/.test(caught.message)) return json({error:"请求格式无效。"},400);
+    if (caught instanceof SyntaxError || caught instanceof URIError || caught instanceof Error && /大小限制|文件为空/.test(caught.message)) return json({error:"请求格式无效。"},400);
     if (caught instanceof Error && /no such (?:table|column)/i.test(caught.message)) return json({error:"请先执行 D1 迁移 0012_site_icons.sql。"},503);
     return json({error:"图标保存失败，请稍后重试；原有图标已保留。"},503);
   }

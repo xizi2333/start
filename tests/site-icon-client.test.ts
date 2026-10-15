@@ -3,6 +3,8 @@ import { requestSiteIcon } from "../src/site-icon-client";
 import { iconFromLink } from "../src/icon-url";
 
 const url="https://neoheberg.fr/?lang=en", managed="/icons/0123456789abcdef0123456789abcdef";
+const conversion=vi.hoisted(()=>({svgIconPng:vi.fn()}));
+vi.mock("../src/svg-icon",()=>conversion);
 function browserImage(mode:"load"|"error"|"timeout"="load") {
   const created:FakeImage[]=[];
   class FakeImage {
@@ -14,7 +16,7 @@ function browserImage(mode:"load"|"error"|"timeout"="load") {
   vi.stubGlobal("Image",FakeImage);return created;
 }
 const sourceError=(status=502,code="ICON_SOURCE_UNAVAILABLE")=>Response.json({error:"图标来源请求失败",code},{status});
-afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();});
+afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();conversion.svgIconPng.mockReset();});
 
 describe("手动图标获取浏览器兜底",()=>{
   it("服务器成功时使用托管 URL，不请求浏览器来源",async()=>{
@@ -45,5 +47,19 @@ describe("手动图标获取浏览器兜底",()=>{
     vi.useFakeTimers();const images=browserImage("timeout");vi.stubGlobal("fetch",async()=>sourceError());
     const request=requestSiteIcon(url);const check=expect(request).rejects.toMatchObject({status:502});
     await vi.advanceTimersByTimeAsync(6001);await check;expect(images[0].onload).toBeNull();expect(images[0].onerror).toBeNull();
+  });
+  it("SVG 转换为 PNG 后回传，同样只有保存成功才返回托管 URL",async()=>{
+    const png=new Blob(["PNG conversion test"],{type:"image/png"}),images=browserImage();conversion.svgIconPng.mockResolvedValue(png);
+    const fetcher=vi.fn().mockResolvedValueOnce(Response.json({conversion:{mime:"image/svg+xml",base64:"PHN2Zy8+"}})).mockResolvedValueOnce(Response.json({iconUrl:managed}));vi.stubGlobal("fetch",fetcher);
+    expect(await requestSiteIcon(url)).toEqual({iconUrl:managed,hosted:true});expect(conversion.svgIconPng).toHaveBeenCalledWith("PHN2Zy8+");
+    expect(fetcher).toHaveBeenCalledTimes(2);expect(images).toHaveLength(0);
+    expect(fetcher.mock.calls[1][1]).toMatchObject({body:png,headers:expect.objectContaining({"content-type":"image/png","x-icon-url":encodeURIComponent(url)})});
+  });
+  it("转换失败或 PNG 保存失败都保留错误，不改用未保存的数据",async()=>{
+    browserImage();const source=()=>Response.json({conversion:{mime:"image/svg+xml",base64:"PHN2Zy8+"}});
+    const fetcher=vi.fn(async()=>source());vi.stubGlobal("fetch",fetcher);conversion.svgIconPng.mockRejectedValue(new Error("SVG 无法解码"));
+    await expect(requestSiteIcon(url)).rejects.toThrow("SVG 无法解码");expect(fetcher).toHaveBeenCalledTimes(1);
+    conversion.svgIconPng.mockResolvedValue(new Blob(["png"],{type:"image/png"}));fetcher.mockReset().mockResolvedValueOnce(source()).mockResolvedValueOnce(Response.json({error:"保存失败"},{status:503}));
+    await expect(requestSiteIcon(url)).rejects.toMatchObject({status:503});expect(fetcher).toHaveBeenCalledTimes(2);
   });
 });
