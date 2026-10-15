@@ -410,7 +410,8 @@ async function adminApi(request: Request, env: Env, path: string): Promise<Respo
       const entry = await env.DB.prepare("SELECT reminder_interval_days, reminder_mode FROM entries WHERE id = ?").bind(id).first<DbRow>();
       if (!entry) return error("站点不存在。", 404);
       const now = Date.now(); const next = nextReminderAfterCheckIn(now, numberValue(entry.reminder_interval_days), entry.reminder_mode === "elapsed" ? "elapsed" : "calendar");
-      await env.DB.prepare("UPDATE entries SET last_checked_at = ?, next_reminder_at = ?, updated_at = ? WHERE id = ?").bind(now, next, now, id).run(); return json({ ok: true });
+      await env.DB.prepare("UPDATE entries SET last_checked_at = ?, next_reminder_at = ?, updated_at = ? WHERE id = ?").bind(now, next, now, id).run();
+      return json({ ok: true, ...await savedEntryChanges(env, [id]) });
     }
   }
   return error("未找到接口。", 404);

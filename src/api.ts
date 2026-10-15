@@ -40,7 +40,8 @@ export async function api<T>(url: string, options: RequestInit = {}): Promise<T>
   const path = url.split("?")[0];
   const method = (options.method ?? "GET").toUpperCase();
   const entryMutation = (method === "POST" && (path === "/api/admin/entries" || path === "/api/admin/entries/batch"))
-    || (method === "PUT" && /^\/api\/admin\/entries\/\d+$/.test(path));
+    || (method === "PUT" && /^\/api\/admin\/entries\/\d+$/.test(path))
+    || (method === "POST" && /^\/api\/admin\/entries\/\d+\/check-in$/.test(path));
   const requiredArrays = entryMutation ? ["entries", "subcategories"]
     : path === "/api/public/navigation" || path === "/api/admin/navigation" ? ["categories", "subcategories", "entries"]
     : path === "/api/admin/subscriptions" && (!options.method || options.method === "GET") ? ["subscriptions"]

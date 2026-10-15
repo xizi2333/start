@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchesSubcategory, mergeEntryChanges, mergeVisibleOrder, visibleNavigation } from "../src/navigation";
+import { applyNavigationOrder, matchesSubcategory, mergeEntryChanges, mergeVisibleOrder, visibleNavigation } from "../src/navigation";
 import type { Entry, NavigationPayload } from "../src/shared";
 
 const entry = (id: number, categoryId: number, visibility: "public" | "private", subcategory: string | null): Entry => ({
@@ -31,6 +31,21 @@ describe("导航筛选与排序", () => {
 
   it("分组内排序保留其他组的位置", () => {
     expect(mergeVisibleOrder([1, 2, 3, 4, 5], [4, 2])).toEqual([1, 4, 3, 2, 5]);
+  });
+
+  it("保存后的站点排序保留其他分类位置和站点属性，不修改旧快照", () => {
+    const updated = applyNavigationOrder(navigation, "entry", [5, 3, 2, 1]);
+    expect(updated.entries.map((entry) => entry.id)).toEqual([5, 3, 2, 1, 4]);
+    expect(updated.entries.find((entry) => entry.id === 1)).toEqual({ ...navigation.entries[0], sortOrder: 4 });
+    expect(updated.entries.find((entry) => entry.id === 4)).toBe(navigation.entries[3]);
+    expect(navigation.entries[0].sortOrder).toBe(1);
+  });
+
+  it("分类排序完成后本地顺序和排序值同步更新", () => {
+    const updated = applyNavigationOrder(navigation, "category", [2, 1]);
+    expect(updated.categories.map(({ id, sortOrder }) => [id, sortOrder])).toEqual([[2, 1], [1, 2]]);
+    expect(updated.entries).toBe(navigation.entries);
+    expect(navigation.categories[0].sortOrder).toBe(1);
   });
 
   it("合并新增站点及新子分类，不丢失其他站点或修改原快照", () => {

@@ -67,8 +67,8 @@ describe("API 响应边界校验", () => {
     respond(Response.json({ ok: true })); expect(await api("/api/admin/subscriptions", { method: "POST" })).toEqual({ ok: true });
   });
 
-  it("站点保存和批量整理必须返回增量数组，删除和签到仍兼容原响应", async () => {
-    for (const [path, method] of [["/api/admin/entries", "POST"], ["/api/admin/entries/1", "PUT"], ["/api/admin/entries/batch", "POST"]]) {
+  it("站点保存、签到和批量整理必须返回增量数组，删除保留原响应", async () => {
+    for (const [path, method] of [["/api/admin/entries", "POST"], ["/api/admin/entries/1", "PUT"], ["/api/admin/entries/batch", "POST"], ["/api/admin/entries/1/check-in", "POST"]]) {
       respond(Response.json({ ok: true }));
       await expect(api(path, { method })).rejects.toThrow("entries 数组");
       respond(Response.json({ entries: [], subcategories: null }));
@@ -77,7 +77,7 @@ describe("API 响应边界校验", () => {
       respond(Response.json(result));
       expect(await api(path, { method })).toEqual(result);
     }
-    for (const [path, method] of [["/api/admin/entries/1", "DELETE"], ["/api/admin/entries/1/check-in", "POST"]]) {
+    for (const [path, method] of [["/api/admin/entries/1", "DELETE"]]) {
       respond(Response.json({ ok: true }));
       expect(await api(path, { method })).toEqual({ ok: true });
     }

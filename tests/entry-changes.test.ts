@@ -57,4 +57,15 @@ describe("站点保存返回增量数据", () => {
     expect((await worker.fetch(request("/api/admin/entries/5", "PUT", { origin: "https://other.example" }), env, {} as ExecutionContext)).status).toBe(403);
     expect(calls.every((call) => call.query.includes("admin_sessions"))).toBe(true);
   });
+
+  it("签到返回保存后的时间与提醒状态，无需重新读取完整导航", async () => {
+    const { env, calls } = environment();
+    const response = await worker.fetch(request("/api/admin/entries/5/check-in", "POST"), env, {} as ExecutionContext);
+    expect(response.status).toBe(200);
+    const result = await response.json() as EntryChanges & { ok: boolean };
+    expect(result.ok).toBe(true);
+    expect(result.entries).toEqual([expect.objectContaining({ id: 5, nextReminderAt: 123, lastCheckedAt: 50 })]);
+    expect(calls.at(-1)?.values).toEqual([5]);
+    expect(calls.some((call) => call.query.includes("UPDATE entries SET last_checked_at"))).toBe(true);
+  });
 });

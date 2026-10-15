@@ -6,7 +6,7 @@ import { layoutToggleMarkup, themeToggleMarkup } from "./appearance";
 import { checkInTiming, renewalDate, subscriptionTiming } from "./reminder-display";
 import { matchingEntries } from "./url-matching";
 import { loadPinyinSearch, searchNavigation } from "./search";
-import { matchesSubcategory, mergeEntryChanges, mergeVisibleOrder, visibleNavigation, type SubcategoryFilter } from "./navigation";
+import { applyNavigationOrder, matchesSubcategory, mergeEntryChanges, mergeVisibleOrder, visibleNavigation, type SubcategoryFilter } from "./navigation";
 import type { Category, Entry, EntryChanges, NavigationPayload, Reminder, ReminderSettings, Subcategory, Subscription, SubscriptionListPayload, FeedbackInbox, VisitorFeedback } from "./shared";
 
 const app = document.querySelector<HTMLElement>("#app")!;
@@ -24,7 +24,6 @@ type SearchEngine = keyof typeof searchEngines;
 const state: {
   publicNavigation: NavigationPayload | null;
   navigation: NavigationPayload | null;
-  reminders: Reminder[];
   reminderSettings: ReminderSettings;
   subscriptions: Subscription[];
   subscriptionStorageReady: boolean;
@@ -41,7 +40,6 @@ const state: {
 } = {
   publicNavigation: null,
   navigation: null,
-  reminders: [],
   reminderSettings: { adminEmail: null, deliveryConfigured: false, storageReady: true },
   subscriptions: [],
   subscriptionStorageReady: true,
@@ -68,6 +66,8 @@ const selectedEntries = new Set<number>();
 const subcategorySelections = new Map<number, SubcategoryFilter>();
 let mutationPending = false;
 let reminderLoadError = "";
+let reminderLoading = false;
+let adminLoadGeneration = 0;
 let renderedModal: Modal = null;
 let modalFormSnapshot = "";
 let modalReturnFocus: { action: string; id?: string } | null = null;
@@ -204,7 +204,7 @@ function navigationShell(content: string, admin = false): string {
   const adminTools = admin
     ? `<a href="/" class="header-link">查看公开页</a>
          <button class="header-action ${state.isManaging ? "is-active" : ""}" type="button" data-action="toggle-manage">${state.isManaging ? "完成管理" : "管理"}</button>
-         <button class="header-reminder" type="button" data-action="open-reminder-hub">提醒${reminderCount() ? `<span>${reminderCount()}</span>` : ""}</button>
+         <button class="header-reminder" type="button" data-action="open-reminder-hub" aria-busy="${reminderLoading}">${reminderLabel()}</button>
        <button class="header-link" type="button" data-action="open-feedback">访客留言</button>
        <button class="header-link" type="button" data-action="open-transfer">导入与备份</button>
        <button class="header-link" type="button" data-action="logout">退出</button>`
@@ -354,10 +354,10 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
   const content = admin || navigation.categories.length
     ? `<section class="content-section" aria-label="${admin ? "管理员导航" : "公开导航"}">
       ${categoryTabs}
-      <div id="category-panel" role="tabpanel" aria-labelledby="category-${category?.id}">
+      <div id="category-panel" ${category ? `role="tabpanel" aria-labelledby="category-${category.id}"` : 'aria-label="导航内容"'}>
       ${subcategoryTabs}
       ${admin ? categoryTools(category, activeSubcategory) : ""}
-      <div class="navigation-grid" id="subcategory-panel" role="tabpanel" aria-labelledby="${activeSubcategory ? `subcategory-${activeSubcategory.id}` : state.selectedSubcategory === null && ungroupedCount ? "subcategory-ungrouped" : `category-${category?.id}`}">${entries.length ? entries.map((entry) => card(entry, state.isManaging, admin)).join("") : admin ? empty : ""}</div>
+      <div class="navigation-grid" id="subcategory-panel" ${category ? `role="tabpanel" aria-labelledby="${activeSubcategory ? `subcategory-${activeSubcategory.id}` : state.selectedSubcategory === null && ungroupedCount ? "subcategory-ungrouped" : `category-${category.id}`}"` : 'aria-label="导航站点"'}>${entries.length ? entries.map((entry) => card(entry, state.isManaging, admin)).join("") : admin ? empty : ""}</div>
       </div>
     </section>`
     : "";
@@ -518,7 +518,7 @@ function reminderHubModal(): string {
 }
 
 function currentReminders(): Reminder[] {
-  if (!state.navigation) return state.reminders;
+  if (!state.navigation) return [];
   const navigation = state.navigation;
   return navigation.entries.filter((entry) => entry.nextReminderAt !== null && entry.nextReminderAt <= Date.now())
     .map((entry) => ({ ...entry, categoryName: navigation.categories.find((category) => category.id === entry.categoryId)?.name ?? "", overdue: isOverdue(entry.nextReminderAt, Date.now(), entry.reminderMode) }))
@@ -528,6 +528,15 @@ function currentReminders(): Reminder[] {
 function reminderCount(): number {
   if (reminderLoadError) return 0;
   return currentReminders().length + state.subscriptions.filter((subscription) => subscriptionTiming(subscription).due).length;
+}
+
+function reminderLabel(): string {
+  return reminderLoading ? "提醒…" : `提醒${reminderCount() ? `<span>${reminderCount()}</span>` : ""}`;
+}
+
+function refreshReminderButton() {
+  const button = app.querySelector<HTMLElement>('[data-action="open-reminder-hub"]');
+  if (button) { button.innerHTML = reminderLabel(); button.setAttribute("aria-busy", String(reminderLoading)); }
 }
 
 
@@ -579,6 +588,9 @@ function subscriptionForm(): string {
 }
 
 function modal(): string {
+  if (reminderLoading && ["reminders", "reminder-settings", "reminder-hub", "subscriptions", "subscription"].includes(state.modal ?? "")) {
+    return modalShell("正在加载提醒", '<p role="status">正在读取提醒设置及订阅，请稍候…</p>');
+  }
   if (reminderLoadError && ["reminders", "reminder-settings", "reminder-hub", "subscriptions", "subscription"].includes(state.modal ?? "")) {
     return modalShell("提醒暂时无法加载", `<p role="alert">${escape(reminderLoadError)}</p><p>导航管理仍可正常使用。</p><button type="button" class="primary-button" data-action="retry-reminders">重新加载提醒</button>`);
   }
@@ -641,32 +653,44 @@ function renderAdminView() {
   }
 }
 
+async function loadReminderData(generation = adminLoadGeneration) {
+  reminderLoading = true;
+  refreshReminderButton();
+  if (state.modal && ["reminders", "reminder-settings", "reminder-hub", "subscriptions", "subscription"].includes(state.modal)) renderAdminView();
+  const [settingsResult, subscriptionResult] = await Promise.allSettled([
+    api<ReminderSettings>("/api/admin/reminder-settings", { headers: {} }),
+    api<SubscriptionListPayload>("/api/admin/subscriptions", { headers: {} }),
+  ]);
+  if (generation !== adminLoadGeneration) return;
+  reminderLoading = false;
+  const failures = [settingsResult, subscriptionResult].filter((result) => result.status === "rejected");
+  reminderLoadError = failures.map((result) => messageOf((result as PromiseRejectedResult).reason)).join("；");
+  if (settingsResult.status === "fulfilled") state.reminderSettings = settingsResult.value;
+  if (subscriptionResult.status === "fulfilled") {
+    state.subscriptions = subscriptionResult.value.subscriptions;
+    state.subscriptionStorageReady = subscriptionResult.value.storageReady;
+  }
+  // Background reads must not replace an open editor or discard unsaved input.
+  if (state.modal && ["reminders", "reminder-settings", "reminder-hub", "subscriptions", "subscription"].includes(state.modal)) renderAdminView();
+  else refreshReminderButton();
+  if (reminderLoadError) notice("提醒暂时无法加载，导航管理仍可使用。请在提醒中心重试。", "error");
+}
+
 async function renderAdmin() {
+  const generation = ++adminLoadGeneration;
   try {
     const auth = await api<{ authenticated: boolean }>("/api/auth/me", { headers: {} });
+    if (generation !== adminLoadGeneration) return;
     if (!auth.authenticated) return renderLogin();
-    const [navigationResult, reminderResult, settingsResult, subscriptionResult] = await Promise.allSettled([
-      api<NavigationPayload>("/api/admin/navigation", { headers: {} }),
-      api<{ reminders: Reminder[] }>("/api/admin/reminders", { headers: {} }),
-      api<ReminderSettings>("/api/admin/reminder-settings", { headers: {} }),
-      api<SubscriptionListPayload>("/api/admin/subscriptions", { headers: {} }),
-    ]);
-    if (navigationResult.status === "rejected") throw navigationResult.reason;
-    const navigation = navigationResult.value;
+    const navigation = await api<NavigationPayload>("/api/admin/navigation", { headers: {} });
+    if (generation !== adminLoadGeneration) return;
     state.navigation = navigation;
     for (const id of selectedEntries) if (!navigation.entries.some((entry) => entry.id === id)) selectedEntries.delete(id);
-    const failures = [reminderResult, settingsResult, subscriptionResult].filter(result => result.status === "rejected");
-    reminderLoadError = failures.map(result => messageOf((result as PromiseRejectedResult).reason)).join("；");
-    if (reminderResult.status === "fulfilled") state.reminders = reminderResult.value.reminders;
-    if (settingsResult.status === "fulfilled") state.reminderSettings = settingsResult.value;
-    if (subscriptionResult.status === "fulfilled") {
-      state.subscriptions = subscriptionResult.value.subscriptions;
-      state.subscriptionStorageReady = subscriptionResult.value.storageReady;
-    }
+    reminderLoading = true;
     renderAdminView();
-    if (reminderLoadError) notice("提醒暂时无法加载，导航管理仍可使用。请在提醒中心重试。", "error");
+    void loadReminderData(generation);
   } catch (caught) {
-    renderFailure(caught);
+    if (generation === adminLoadGeneration) renderFailure(caught);
   }
 }
 
@@ -680,6 +704,11 @@ function renderFailure(caught: unknown) {
 }
 
 function renderLogin() {
+  adminLoadGeneration++;
+  reminderLoading = false;
+  state.navigation = null;
+  state.subscriptions = [];
+  state.reminderSettings = { adminEmail: null, deliveryConfigured: false, storageReady: true };
   state.isManaging = false;
   app.innerHTML = navigationShell(`<section class="auth-shell"><form id="login-form" class="auth-card"><p class="eyebrow">ADMIN ONLY</p><h1>管理员登录</h1><label class="sr-only" for="admin-password">请输入密码</label><input id="admin-password" name="password" required type="password" autocomplete="current-password" placeholder="请输入密码" autofocus /><button class="primary-button" type="submit">登录</button><a class="quiet-link" href="/">返回公开导航</a></form></section>`);
   const loginForm = app.querySelector<HTMLFormElement>("#login-form");
@@ -734,7 +763,7 @@ function bindNavigationEvents(admin: boolean) {
         await loadPinyinSearch();
         const latest = admin ? state.navigation : state.publicNavigation;
         if (latest && state.internalSearchQuery === query && !state.modal) refreshInternalSearchPanel(latest, admin);
-      } catch { notice("拼音搜索暂时无法加载，仍可使用中文和网址搜索。", "error"); }
+      } catch { if (state.internalSearchQuery === query) notice("拼音搜索暂时无法加载，仍可使用中文和网址搜索。", "error"); }
     }
   });
   app.querySelectorAll<HTMLButtonElement>("[data-engine]").forEach((node) => node.addEventListener("click", () => {
@@ -901,7 +930,7 @@ function bindDragSorting() {
   app.querySelectorAll<HTMLElement>("[data-drag-kind]").forEach((node) => {
     node.addEventListener("dragstart", (event) => {
       const kind = node.dataset.dragKind;
-      if ((kind !== "category" && kind !== "entry") || (kind === "entry" && event.target instanceof Element && event.target.closest("button"))) {
+      if (mutationPending || (kind !== "category" && kind !== "entry") || (kind === "entry" && event.target instanceof Element && event.target.closest("button"))) {
         event.preventDefault();
         return;
       }
@@ -952,10 +981,11 @@ async function saveDraggedOrder(dragged: DraggedItem) {
       await api("/api/admin/entries/reorder", { method: "POST", body: JSON.stringify({ categoryId: dragged.categoryId, ids: ordered }) });
     }
     notice("排序已保存。");
-    await renderAdmin();
+    state.navigation = applyNavigationOrder(navigation, dragged.kind, ordered);
+    renderAdminView();
   } catch (caught) {
     notice(messageOf(caught), "error");
-    await renderAdmin();
+    renderAdminView();
   } finally {
     endMutation();
   }
@@ -1372,7 +1402,7 @@ async function handleAdminAction(node: HTMLButtonElement) {
   const action = node.dataset.action ?? "";
   if (action === "retry-reminders") {
     if (!beginMutation(node, "加载中…")) return;
-    try { await renderAdmin(); } finally { endMutation(node); }
+    try { await loadReminderData(); } finally { endMutation(node); }
     return;
   }
   if (action === "open-transfer") {
@@ -1534,10 +1564,15 @@ async function handleAdminAction(node: HTMLButtonElement) {
       return;
     } else if (action === "delete-category") {
       await api(`/api/admin/categories/${id}`, { method: "DELETE", body: "{}" });
+      state.navigation = { ...state.navigation!, categories: state.navigation!.categories.filter((category) => category.id !== id), subcategories: state.navigation!.subcategories.filter((subcategory) => subcategory.categoryId !== id) };
+      subcategorySelections.delete(id);
     } else if (action === "delete-entry") {
       await api(`/api/admin/entries/${id}`, { method: "DELETE", body: "{}" });
+      state.navigation = { ...state.navigation!, entries: state.navigation!.entries.filter((entry) => entry.id !== id) };
+      selectedEntries.delete(id);
     } else if (action === "check-in") {
-      await api(`/api/admin/entries/${id}/check-in`, { method: "POST", body: "{}" });
+      const changes = await api<EntryChanges>(`/api/admin/entries/${id}/check-in`, { method: "POST", body: "{}" });
+      state.navigation = mergeEntryChanges(state.navigation!, changes);
     } else {
       const subscription = state.subscriptions.find((item) => item.id === id);
       if (!subscription) return;
@@ -1558,7 +1593,8 @@ async function handleAdminAction(node: HTMLButtonElement) {
       }
     }
     notice(action === "check-in" ? "已记录本次签到。" : action === "delete-subscription" ? "订阅已删除。" : action === "toggle-subscription" ? "订阅状态已更新。" : "已更新。");
-    await renderAdmin();
+    if (["delete-category", "delete-entry", "check-in"].includes(action)) renderAdminView();
+    else await renderAdmin();
   } catch (caught) {
     notice(messageOf(caught), "error");
   } finally {
@@ -1582,8 +1618,7 @@ window.setInterval(() => {
   app.querySelectorAll<HTMLElement>("[data-check-in-time]").forEach((element) => {
     element.textContent = checkInTiming(Number(element.dataset.checkInTime), Date.now(), element.dataset.checkInMode === "calendar" ? "calendar" : "elapsed");
   });
-  const button = app.querySelector<HTMLElement>('[data-action="open-reminder-hub"]');
-  if (button) button.innerHTML = `提醒${reminderCount() ? `<span>${reminderCount()}</span>` : ""}`;
+  refreshReminderButton();
 }, 60_000);
 
 boot();
