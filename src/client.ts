@@ -45,7 +45,7 @@ const state: {
   subscriptions: [],
   subscriptionStorageReady: true,
   selectedCategory: null,
-  selectedSubcategory: undefined,
+  selectedSubcategory: null,
   selectedEngine: "internal",
   internalSearchQuery: "",
   isManaging: false,
@@ -187,6 +187,7 @@ function selectedCategory(navigation: NavigationPayload): Category | undefined {
   if (current) return current;
   const fallback = navigation.categories[0];
   state.selectedCategory = fallback?.id ?? null;
+  state.selectedSubcategory = navigation.subcategories.find((subcategory) => subcategory.categoryId === fallback?.id)?.name ?? null;
   return fallback;
 }
 
@@ -321,7 +322,7 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
   const categoryEntries = category ? navigation.entries.filter((entry) => entry.categoryId === category.id) : [];
   const subcategories = category ? navigation.subcategories.filter((subcategory) => subcategory.categoryId === category.id) : [];
   const ungroupedCount = categoryEntries.filter((entry) => matchesSubcategory(entry, null)).length;
-  if (((!admin || !ungroupedCount) && state.selectedSubcategory === null) || (typeof state.selectedSubcategory === "string" && !subcategories.some((subcategory) => subcategory.name === state.selectedSubcategory))) state.selectedSubcategory = undefined;
+  if (((!admin || !ungroupedCount) && state.selectedSubcategory === null) || (state.selectedSubcategory !== null && !subcategories.some((subcategory) => subcategory.name === state.selectedSubcategory))) state.selectedSubcategory = subcategories[0]?.name ?? null;
   const entries = categoryEntries.filter((entry) => matchesSubcategory(entry, state.selectedSubcategory));
   const activeSubcategory = subcategories.find((subcategory) => subcategory.name === state.selectedSubcategory);
   const empty = category
@@ -331,7 +332,7 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
     ? `<div class="tab-row"><div class="category-tabs" role="tablist" aria-label="导航分类">${navigation.categories.map((item) => `<button type="button" data-category="${item.id}" class="category-tab ${item.id === category?.id ? "active" : ""} ${state.isManaging ? "is-draggable" : ""}" role="tab" aria-selected="${item.id === category?.id}"${state.isManaging ? ` draggable="true" data-drag-kind="category" data-drag-id="${item.id}"` : ""}>${escape(item.name)}<span>${navigation.entries.filter((entry) => entry.categoryId === item.id).length}</span></button>`).join("")}</div></div>`
     : "";
   const subcategoryTabs = category
-    ? `<div class="tab-row subcategory-row"><div class="subcategory-tabs" role="tablist" aria-label="子分类"><button type="button" data-subcategory-filter="all" class="subcategory-tab ${state.selectedSubcategory === undefined ? "active" : ""}" role="tab" aria-selected="${state.selectedSubcategory === undefined}">全部 (${categoryEntries.length})</button>${subcategories.map((subcategory) => `<button type="button" data-subcategory="${escape(subcategory.name)}" class="subcategory-tab ${state.selectedSubcategory === subcategory.name ? "active" : ""}" role="tab" aria-selected="${state.selectedSubcategory === subcategory.name}">${escape(subcategory.name)} (${categoryEntries.filter((entry) => entry.subcategory === subcategory.name).length})</button>`).join("")}${admin && ungroupedCount ? `<button type="button" data-subcategory-filter="ungrouped" class="subcategory-tab ${state.selectedSubcategory === null ? "active" : ""}" role="tab" aria-selected="${state.selectedSubcategory === null}">未分组 (${ungroupedCount})</button>` : ""}</div></div>`
+    ? `<div class="tab-row subcategory-row"><div class="subcategory-tabs" role="tablist" aria-label="子分类">${subcategories.map((subcategory) => `<button type="button" data-subcategory="${escape(subcategory.name)}" class="subcategory-tab ${state.selectedSubcategory === subcategory.name ? "active" : ""}" role="tab" aria-selected="${state.selectedSubcategory === subcategory.name}">${escape(subcategory.name)} (${categoryEntries.filter((entry) => entry.subcategory === subcategory.name).length})</button>`).join("")}${admin && ungroupedCount ? `<button type="button" data-subcategory-filter="ungrouped" class="subcategory-tab ${state.selectedSubcategory === null ? "active" : ""}" role="tab" aria-selected="${state.selectedSubcategory === null}">未分组 (${ungroupedCount})</button>` : ""}</div></div>`
     : "";
 
   const content = admin || navigation.categories.length
@@ -719,13 +720,14 @@ function bindNavigationEvents(admin: boolean) {
   app.querySelectorAll<HTMLButtonElement>("[data-category]").forEach((node) => node.addEventListener("click", () => {
     selectedEntries.clear();
     state.selectedCategory = Number(node.dataset.category);
-    state.selectedSubcategory = undefined;
+    const navigation = admin ? state.navigation : state.publicNavigation;
+    state.selectedSubcategory = navigation?.subcategories.find((subcategory) => subcategory.categoryId === state.selectedCategory)?.name ?? null;
     if (admin) renderAdminView();
     else renderPublicView();
   }));
   app.querySelectorAll<HTMLButtonElement>("[data-subcategory], [data-subcategory-filter]").forEach((node) => node.addEventListener("click", () => {
     selectedEntries.clear();
-    state.selectedSubcategory = node.dataset.subcategoryFilter === "all" ? undefined : node.dataset.subcategoryFilter === "ungrouped" ? null : node.dataset.subcategory;
+    state.selectedSubcategory = node.dataset.subcategory ?? null;
     if (admin) renderAdminView();
     else renderPublicView();
   }));

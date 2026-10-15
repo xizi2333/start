@@ -1,7 +1,7 @@
 import type { Entry, NavigationPayload } from "./shared";
 
-// undefined = all, null = ungrouped, string = a named subcategory.
-export type SubcategoryFilter = string | null | undefined;
+// null = ungrouped, string = a named subcategory.
+export type SubcategoryFilter = string | null;
 
 export function visibleNavigation(navigation: NavigationPayload, admin: boolean): NavigationPayload {
   if (admin) return navigation;
@@ -18,7 +18,7 @@ export function visibleNavigation(navigation: NavigationPayload, admin: boolean)
 }
 
 export function matchesSubcategory(entry: Entry, filter: SubcategoryFilter): boolean {
-  return filter === undefined || (filter === null ? !entry.subcategory?.trim() : entry.subcategory === filter);
+  return filter === null ? !entry.subcategory?.trim() : entry.subcategory === filter;
 }
 
 // Replace only visible slots, preserving the order of entries in other groups.
