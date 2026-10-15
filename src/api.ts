@@ -38,7 +38,11 @@ export async function api<T>(url: string, options: RequestInit = {}): Promise<T>
   const data = payload as Record<string, unknown>;
   if (!response.ok) throw new ApiError(`${context}：${typeof data.error === "string" ? data.error : "请求失败，请稍后重试。"}`);
   const path = url.split("?")[0];
-  const requiredArrays = path === "/api/public/navigation" || path === "/api/admin/navigation" ? ["categories", "subcategories", "entries"]
+  const method = (options.method ?? "GET").toUpperCase();
+  const entryMutation = (method === "POST" && (path === "/api/admin/entries" || path === "/api/admin/entries/batch"))
+    || (method === "PUT" && /^\/api\/admin\/entries\/\d+$/.test(path));
+  const requiredArrays = entryMutation ? ["entries", "subcategories"]
+    : path === "/api/public/navigation" || path === "/api/admin/navigation" ? ["categories", "subcategories", "entries"]
     : path === "/api/admin/subscriptions" && (!options.method || options.method === "GET") ? ["subscriptions"]
     : path === "/api/admin/reminders" ? ["reminders"] : [];
   for (const key of requiredArrays) {

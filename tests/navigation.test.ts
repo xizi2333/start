@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchesSubcategory, mergeVisibleOrder, visibleNavigation } from "../src/navigation";
+import { matchesSubcategory, mergeEntryChanges, mergeVisibleOrder, visibleNavigation } from "../src/navigation";
 import type { Entry, NavigationPayload } from "../src/shared";
 
 const entry = (id: number, categoryId: number, visibility: "public" | "private", subcategory: string | null): Entry => ({
@@ -31,5 +31,34 @@ describe("导航筛选与排序", () => {
 
   it("分组内排序保留其他组的位置", () => {
     expect(mergeVisibleOrder([1, 2, 3, 4, 5], [4, 2])).toEqual([1, 4, 3, 2, 5]);
+  });
+
+  it("合并新增站点及新子分类，不丢失其他站点或修改原快照", () => {
+    const added = { ...entry(6, 1, "private", "新组"), privateNote: "私密备注", nextReminderAt: 100 };
+    const updated = mergeEntryChanges(navigation, { entries: [added], subcategories: [{ id: 3, categoryId: 1, name: "新组", sortOrder: 2 }] });
+    expect(updated.entries.map((item) => item.id)).toEqual([1, 2, 3, 5, 6, 4]);
+    expect(updated.entries.find((item) => item.id === 6)).toEqual(added);
+    expect(updated.subcategories.map((item) => item.id)).toEqual([1, 3, 2]);
+    expect(updated.categories).toBe(navigation.categories);
+    expect(navigation.entries).toHaveLength(5);
+    expect(navigation.subcategories).toHaveLength(2);
+  });
+
+  it("移动后替换原站点并按服务器排序放到目标组末尾，不重复添加", () => {
+    const moved = { ...entry(1, 2, "public", "私人"), sortOrder: 10 };
+    const updated = mergeEntryChanges(navigation, { entries: [moved], subcategories: [navigation.subcategories[1]] });
+    expect(updated.entries.map((item) => item.id)).toEqual([2, 3, 5, 4, 1]);
+    expect(updated.entries.filter((item) => item.id === 1)).toEqual([moved]);
+    expect(updated.subcategories).toHaveLength(2);
+    expect(updated.entries.filter((item) => item.categoryId === 1)).toHaveLength(3);
+  });
+
+  it("批量更新可见性及未分组归属，保留其他组和站点顺序", () => {
+    const changes = [entry(1, 1, "private", null), entry(2, 1, "public", null)];
+    const updated = mergeEntryChanges(navigation, { entries: changes, subcategories: [] });
+    expect(updated.entries.filter((item) => item.categoryId === 1).map((item) => item.id)).toEqual([1, 2, 3, 5]);
+    expect(updated.entries.find((item) => item.id === 1)).toEqual(changes[0]);
+    expect(updated.entries.find((item) => item.id === 2)).toEqual(changes[1]);
+    expect(updated.entries.find((item) => item.id === 4)).toBe(navigation.entries[3]);
   });
 });

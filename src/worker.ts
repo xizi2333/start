@@ -7,7 +7,7 @@ import { feedbackInbox, reviewFeedback, submitFeedback } from "./feedback";
 import { backup } from "./bookmarks";
 import { navigationRevision, receiveTransfer } from "./bookmark-storage";
 import { imageAdmin, imagePage, imageShare, type ImageBucket } from "./image-library";
-import type { Category, Entry, NavigationPayload, Reminder, ReminderMode, Subcategory, SubscriptionListPayload, Visibility } from "./shared";
+import type { Category, Entry, EntryChanges, NavigationPayload, Reminder, ReminderMode, Subcategory, SubscriptionListPayload, Visibility } from "./shared";
 
 export interface Env extends AuthConfig {
   IMAGES_BUCKET?: ImageBucket;
@@ -209,6 +209,19 @@ async function saveSubcategory(env: Env, payload: Record<string, unknown>, id?: 
   } catch { return error("子分类已存在或无法保存。", 409); }
 }
 
+async function savedEntryChanges(env: Env, ids: number[]): Promise<EntryChanges> {
+  const rows = await env.DB.prepare(`SELECT e.*, s.id AS subcategory_id, s.sort_order AS subcategory_sort_order FROM entries e LEFT JOIN subcategories s ON s.category_id = e.category_id AND s.name = e.subcategory WHERE e.id IN (${ids.map(() => "?").join(",")}) ORDER BY e.category_id, e.sort_order, e.id`)
+    .bind(...ids).all<DbRow>();
+  const subcategories = new Map<number, Subcategory>();
+  for (const row of rows.results) {
+    if (row.subcategory_id !== null && row.subcategory_id !== undefined) {
+      const id = Number(row.subcategory_id);
+      subcategories.set(id, { id, categoryId: Number(row.category_id), name: String(row.subcategory), sortOrder: Number(row.subcategory_sort_order) });
+    }
+  }
+  return { entries: rows.results.map(entryFromRow), subcategories: [...subcategories.values()] };
+}
+
 async function saveEntry(env: Env, payload: Record<string, unknown>, id?: number): Promise<Response> {
   const value = entryValues(payload); if (!value) return error("站点信息无效。", 400);
   const now = Date.now();
@@ -217,12 +230,13 @@ async function saveEntry(env: Env, payload: Record<string, unknown>, id?: number
   if (id) {
     await env.DB.prepare("UPDATE entries SET sort_order = CASE WHEN category_id <> ? OR subcategory IS NOT ? THEN (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM entries WHERE category_id = ?) ELSE sort_order END, category_id = ?, subcategory = ?, title = ?, url = ?, icon = ?, note = ?, private_note = ?, visibility = ?, reminder_interval_days = ?, reminder_mode = ?, next_reminder_at = CASE WHEN reminder_interval_days IS ? AND reminder_mode IS ? THEN next_reminder_at ELSE ? END, updated_at = ? WHERE id = ?")
       .bind(value.categoryId, value.subcategory, value.categoryId, value.categoryId, value.subcategory, value.title, value.url, value.icon, value.note, value.privateNote, value.state, value.interval, value.mode, value.interval, value.mode, next, now, id).run();
-    return json({ ok: true });
+    return json({ ok: true, ...await savedEntryChanges(env, [id]) });
   }
   const max = await env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) AS max FROM entries WHERE category_id = ?").bind(value.categoryId).first<DbRow>();
   const result = await env.DB.prepare("INSERT INTO entries (category_id, subcategory, title, url, icon, note, private_note, visibility, sort_order, reminder_interval_days, reminder_mode, next_reminder_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
     .bind(value.categoryId, value.subcategory, value.title, value.url, value.icon, value.note, value.privateNote, value.state, Number(max?.max ?? 0) + 1, value.interval, value.mode, next, now, now).run();
-  return json({ id: result.meta.last_row_id }, { status: 201 });
+  const entryId = Number(result.meta.last_row_id);
+  return json({ id: entryId, ...await savedEntryChanges(env, [entryId]) }, { status: 201 });
 }
 
 async function saveSubscription(env: Env, payload: Record<string, unknown>, id?: number): Promise<Response> {
@@ -286,7 +300,7 @@ export async function batchEntries(env: Env, payload: Record<string, unknown>): 
     await env.DB.batch(ids.map((id, index) => env.DB.prepare("UPDATE entries SET category_id = ?, subcategory = ?, sort_order = ?, updated_at = ? WHERE id = ?")
       .bind(categoryId, subcategory, Number(row?.max ?? 0) + index + 1, now, id)));
   } else return error("批量操作无效。", 400);
-  return json({ ok: true, count: ids.length });
+  return json({ ok: true, count: ids.length, ...await savedEntryChanges(env, ids) });
 }
 
 async function updateReminderSettings(env: Env, payload: Record<string, unknown>): Promise<Response> {

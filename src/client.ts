@@ -5,8 +5,8 @@ import { emojiPool, assignFallbackIcons } from "./icons";
 import { layoutToggleMarkup, themeToggleMarkup } from "./appearance";
 import { checkInTiming, renewalDate, subscriptionTiming } from "./reminder-display";
 import { matchingEntries } from "./url-matching";
-import { matchesSubcategory, mergeVisibleOrder, visibleNavigation, type SubcategoryFilter } from "./navigation";
-import type { Category, Entry, NavigationPayload, Reminder, ReminderSettings, Subcategory, Subscription, SubscriptionListPayload, FeedbackInbox, VisitorFeedback } from "./shared";
+import { matchesSubcategory, mergeEntryChanges, mergeVisibleOrder, visibleNavigation, type SubcategoryFilter } from "./navigation";
+import type { Category, Entry, EntryChanges, NavigationPayload, Reminder, ReminderSettings, Subcategory, Subscription, SubscriptionListPayload, FeedbackInbox, VisitorFeedback } from "./shared";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 let transferUi: typeof import("./bookmark-ui") | undefined;
@@ -1128,11 +1128,12 @@ function bindBatchEvents() {
     const form = event.currentTarget as HTMLFormElement;
     if (!beginMutation(form)) return;
     try {
-      await api("/api/admin/entries/batch", { method: "POST", body: JSON.stringify({ ...formValue(form), ids: [...selectedEntries] }) });
+      const changes = await api<EntryChanges>("/api/admin/entries/batch", { method: "POST", body: JSON.stringify({ ...formValue(form), ids: [...selectedEntries] }) });
+      state.navigation = mergeEntryChanges(state.navigation!, changes);
       selectedEntries.clear();
       state.modal = null;
       notice("批量整理已保存。");
-      await renderAdmin();
+      renderAdminView();
     } catch (caught) { notice(messageOf(caught), "error"); }
     finally { endMutation(form); }
   });
@@ -1298,11 +1299,12 @@ function bindAdminEvents() {
     if (!beginMutation(form, "保存中…")) return;
     try {
       const editing = state.editingEntry;
-      await api(editing ? `/api/admin/entries/${editing.id}` : "/api/admin/entries", { method: editing ? "PUT" : "POST", body: JSON.stringify(formValue(form)) });
+      const changes = await api<EntryChanges>(editing ? `/api/admin/entries/${editing.id}` : "/api/admin/entries", { method: editing ? "PUT" : "POST", body: JSON.stringify(formValue(form)) });
+      state.navigation = mergeEntryChanges(state.navigation!, changes);
       state.modal = null;
       state.editingEntry = null;
       notice("站点已保存。");
-      await renderAdmin();
+      renderAdminView();
     } catch (caught) {
       notice(messageOf(caught), "error");
     } finally {

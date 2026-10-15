@@ -7,7 +7,7 @@ function environment(ids = [1, 2], category = true, subcategory = true) {
   const env = { DB: {
     prepare(query: string) {
       const statement = { query, values: [] as unknown[], bind(...values: unknown[]) { this.values = values; return this; },
-        async all() { return { results: ids.map((id) => ({ id })) }; },
+        async all() { return { results: ids.map((id) => query.startsWith("SELECT e.*") ? { id, category_id: 3, subcategory: null, title: `站点 ${id}`, url: "https://example.com/", icon: "", visibility: "private", sort_order: 4 + id, subcategory_id: null } : { id }) }; },
         async first() { return query.includes("MAX") ? { max: 4 } : query.includes("FROM subcategories") ? (subcategory ? { id: 1 } : null) : category ? { id: 1 } : null; } };
       return statement;
     }, batch,
@@ -24,7 +24,9 @@ describe("批量整理", () => {
   });
   it("移动追加到目标分类末尾且不修改可见性", async () => {
     const { env, updates } = environment();
-    expect((await batchEntries(env, { ids: [1, 2], action: "move", categoryId: 3, subcategory: null })).status).toBe(200);
+    const response = await batchEntries(env, { ids: [1, 2], action: "move", categoryId: 3, subcategory: null });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ok: true, count: 2, entries: [{ id: 1, categoryId: 3, subcategory: null, sortOrder: 5 }, { id: 2, categoryId: 3, subcategory: null, sortOrder: 6 }], subcategories: [] });
     expect(updates.map((update) => update.values.slice(0, 3))).toEqual([[3, null, 5], [3, null, 6]]);
     expect(updates[0].query).not.toContain("visibility");
   });

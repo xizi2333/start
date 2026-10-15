@@ -38,6 +38,11 @@ export interface NavigationPayload {
   entries: Entry[];
 }
 
+export interface EntryChanges {
+  entries: Entry[];
+  subcategories: Subcategory[];
+}
+
 export interface Reminder extends Entry {
   categoryName: string;
   overdue: boolean;

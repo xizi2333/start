@@ -1,7 +1,16 @@
-import type { Entry, NavigationPayload } from "./shared";
+import type { Entry, EntryChanges, NavigationPayload, Subcategory } from "./shared";
 
 // null = ungrouped, string = a named subcategory.
 export type SubcategoryFilter = string | null;
+
+export function mergeEntryChanges(navigation: NavigationPayload, changes: EntryChanges): NavigationPayload {
+  const entries = new Map(navigation.entries.map((entry) => [entry.id, entry]));
+  const subcategories = new Map(navigation.subcategories.map((subcategory) => [subcategory.id, subcategory]));
+  for (const entry of changes.entries) entries.set(entry.id, entry);
+  for (const subcategory of changes.subcategories) subcategories.set(subcategory.id, subcategory);
+  const byOrder = (left: Entry | Subcategory, right: Entry | Subcategory) => left.categoryId - right.categoryId || left.sortOrder - right.sortOrder || left.id - right.id;
+  return { ...navigation, entries: [...entries.values()].sort(byOrder), subcategories: [...subcategories.values()].sort(byOrder) };
+}
 
 export function visibleNavigation(navigation: NavigationPayload, admin: boolean): NavigationPayload {
   if (admin) return navigation;
