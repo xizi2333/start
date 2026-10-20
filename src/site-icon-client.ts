@@ -1,4 +1,25 @@
-import { api } from "./api";
+import { api, ApiError } from "./api";
+import { iconFromLink } from "./icon-url";
+
+export async function browserSourceIcon(url:string,caught:unknown):Promise<string> {
+  // Only source availability failures may use the user's accepted legacy display mode.
+  // Authentication, confirmed placeholders, validation and storage errors remain failures.
+  if (!(caught instanceof ApiError) || ![502,504].includes(caught.status??0) || caught.code!=="ICON_SOURCE_UNAVAILABLE") throw caught;
+  const source=iconFromLink(url);
+  if (!source) throw caught;
+  const available=await new Promise<boolean>(resolve=>{
+    const image=new Image();
+    const finish=(loaded:boolean)=>{clearTimeout(timer);image.onload=null;image.onerror=null;resolve(loaded);};
+    const timer=setTimeout(()=>finish(false),6000);
+    image.onload=()=>finish(image.naturalWidth>0 && image.naturalHeight>0);
+    image.onerror=()=>finish(false);
+    image.referrerPolicy="no-referrer";
+    // Display only: without CORS this cannot validate placeholder bytes or upload the image.
+    image.src=source;
+  });
+  if (!available) throw caught;
+  return source;
+}
 
 export async function siteIconPreview(url:string):Promise<Blob> {
   const {preview}=await api<{preview?:{mime?:string;base64?:string}}>("/api/admin/site-icons",{method:"POST",body:JSON.stringify({url,preview:true})});
@@ -13,8 +34,10 @@ export async function siteIconPreview(url:string):Promise<Blob> {
   return new Blob([bytes],{type:preview.mime});
 }
 
-export async function requestSiteIcon(url: string): Promise<{iconUrl:string}> {
-  let result=await api<{iconUrl?:string;conversion?:{mime?:string;base64?:string}}>("/api/admin/site-icons",{method:"POST",body:JSON.stringify({url,refresh:true})});
+export async function requestSiteIcon(url: string): Promise<{iconUrl:string;hosted:boolean}> {
+  let result:{iconUrl?:string;conversion?:{mime?:string;base64?:string}};
+  try { result=await api("/api/admin/site-icons",{method:"POST",body:JSON.stringify({url,refresh:true})}); }
+  catch(caught) { return {iconUrl:await browserSourceIcon(url,caught),hosted:false}; }
   if (result.conversion) {
     if (result.conversion.mime!=="image/svg+xml" || typeof result.conversion.base64!=="string") throw new Error("图标转换响应无效。");
     const {svgIconPng}=await import("./svg-icon");
@@ -22,5 +45,5 @@ export async function requestSiteIcon(url: string): Promise<{iconUrl:string}> {
     result=await api<{iconUrl:string}>("/api/admin/site-icons",{method:"POST",body:png,headers:{"content-type":"image/png","x-icon-url":encodeURIComponent(url)}});
   }
   if (typeof result.iconUrl!=="string" || !/^\/icons\/[a-f0-9]{32}$/.test(result.iconUrl)) throw new Error("图标响应无效，请检查前后端版本。");
-  return {iconUrl:result.iconUrl};
+  return {iconUrl:result.iconUrl,hosted:true};
 }

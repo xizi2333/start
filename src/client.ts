@@ -3,7 +3,7 @@ import { api, ApiError } from "./api";
 import { isOverdue } from "./reminders";
 import { emojiPool, assignFallbackIcons } from "./icons";
 import { isImageIcon, iconFromLink, providerIconSite } from "./icon-url";
-import { requestSiteIcon, siteIconPreview } from "./site-icon-client";
+import { browserSourceIcon, requestSiteIcon, siteIconPreview } from "./site-icon-client";
 import { layoutToggleMarkup, themeToggleMarkup } from "./appearance";
 import { checkInTiming, renewalDate, subscriptionTiming } from "./reminder-display";
 import { matchingEntries } from "./url-matching";
@@ -410,16 +410,16 @@ function emojiOptions(): string[] {
   return [...new Set([...newEmojiOptions.filter((icon) => !used.has(icon)), ...existing.other, ...existing.common, ...newEmojiOptions])];
 }
 
-function iconPreview(icon: string | null | undefined): string {
+function iconPreview(icon: string | null | undefined, allowProvider = false): string {
   const value = icon?.trim() ?? "";
   if (!value) return `<span class="icon-picker-empty">未选择图标</span>`;
-  if (providerIconSite(value)) return `<span class="icon-picker-empty">正在检查图标…</span>`;
+  if (providerIconSite(value) && !allowProvider) return `<span class="icon-picker-empty">正在检查图标…</span>`;
   if (isImageIcon(value)) return `<img src="${escape(value)}" alt="当前图标" referrerpolicy="no-referrer" />`;
   return `<span class="icon-picker-emoji" aria-label="当前图标">${escape(value)}</span>`;
 }
 
 function iconPicker(icon: string | null | undefined): string {
-  return `<div class="icon-picker"><input id="entry-icon" name="icon" type="hidden" value="${escape(icon)}" /><div id="entry-icon-preview" class="icon-picker-preview" aria-live="polite">${iconPreview(icon)}</div><div class="icon-picker-actions"><button class="icon-picker-button" type="button" data-icon-action="find" title="重新获取并保存站点图标" aria-label="获取并保存站点图标">🪄</button><button class="icon-picker-button" type="button" data-icon-action="emoji" title="选择 Emoji 图标" aria-label="选择 Emoji 图标">☺</button><button class="icon-picker-button" type="button" data-icon-action="library" title="从图床选择图标" aria-label="从图床选择图标">▧</button></div></div>`;
+  return `<div class="icon-picker"><input id="entry-icon" name="icon" type="hidden" value="${escape(icon)}" /><div id="entry-icon-preview" class="icon-picker-preview" aria-live="polite">${iconPreview(icon)}</div><div class="icon-picker-actions"><button class="icon-picker-button" type="button" data-icon-action="find" title="重新获取站点图标" aria-label="获取站点图标">🪄</button><button class="icon-picker-button" type="button" data-icon-action="emoji" title="选择 Emoji 图标" aria-label="选择 Emoji 图标">☺</button><button class="icon-picker-button" type="button" data-icon-action="library" title="从图床选择图标" aria-label="从图床选择图标">▧</button></div></div>`;
 }
 
 function entryForm(categories: Category[]): string {
@@ -1053,13 +1053,20 @@ function bindIconPicker() {
   const previewInput=app.querySelector<HTMLInputElement>("#entry-icon"),preview=app.querySelector<HTMLElement>("#entry-icon-preview");
   const original=previewInput?.value??"",site=providerIconSite(original);
   if (site && previewInput && preview) {
-    const unchanged=()=>previewInput.isConnected && preview.isConnected && previewInput.value===original;
+    const initialContent=preview.firstChild;
+    const unchanged=()=>previewInput.isConnected && preview.isConnected && previewInput.value===original && preview.firstChild===initialContent;
     void siteIconPreview(site).then(blob=>{
       if (!unchanged()) return;
       releaseEntryPreview();entryPreviewUrl=URL.createObjectURL(blob);
       preview.innerHTML=`<img src="${escape(entryPreviewUrl)}" alt="当前图标" />`;
-    }).catch(caught=>{
-      if (unchanged()) preview.innerHTML=`<span class="icon-picker-empty">${caught instanceof ApiError && caught.code==="ICON_NOT_FOUND"?"未找到站点图标":"图标暂无法验证"}</span>`;
+    }).catch(async caught=>{
+      if (!unchanged()) return;
+      try {
+        await browserSourceIcon(site,caught);
+        if (unchanged()) preview.innerHTML=iconPreview(original,true);
+      } catch {
+        if (unchanged()) preview.innerHTML=`<span class="icon-picker-empty">${caught instanceof ApiError && caught.code==="ICON_NOT_FOUND"?"未找到站点图标":"图标暂无法验证"}</span>`;
+      }
     });
   }
   app.querySelector<HTMLButtonElement>("[data-icon-action='library']")?.addEventListener("click", async event => {
@@ -1092,7 +1099,8 @@ function bindIconPicker() {
       if (!unchanged()) return;
       siteInput.value = normalized;
       setEntryIcon(result.iconUrl);
-      notice("图标已保存到图床，保存站点后生效。");
+      if (!result.hosted) app.querySelector<HTMLElement>("#entry-icon-preview")!.innerHTML=iconPreview(result.iconUrl,true);
+      notice(result.hosted?"图标已保存到图床，保存站点后生效。":"已获取第三方图标链接，未保存到图床、未验证占位图；保存站点后生效。");
     } catch (caught) {
       if (unchanged()) {
         if (caught instanceof ApiError && caught.code==="ICON_NOT_FOUND" && (!originalIcon || providerIconSite(originalIcon)===providerIconSite(iconFromLink(normalized)))) {
