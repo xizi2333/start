@@ -28,7 +28,7 @@ function hostname(value: unknown): string {
   let url: URL;
   try { url = new URL(value); } catch { throw new IconError("链接 URL 无效。",400); }
   const host = url.hostname.toLowerCase().replace(/\.$/, "");
-  // The provider receives a public hostname only; never credentials, paths, IPs or local names.
+  // Sources receive a public hostname only; never credentials, input paths, IPs or local names.
   if (!["http:","https:"].includes(url.protocol) || url.username || url.password || host.length > 253 ||
       !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*$/i.test(host) ||
       /\.(?:localhost|local|internal|test|invalid)$/i.test(host)) throw new IconError("请填写有效的公开站点域名。",400);
@@ -42,15 +42,14 @@ async function download(host: string): Promise<Uint8Array<ArrayBuffer>> {
   // A separate deadline also covers stalled bodies and providers that ignore abort.
   let deadline: ReturnType<typeof setTimeout> | undefined;
   try {
-    const attempt = async () => {
-      let url = new URL(`/favicon/${encodeURIComponent(host)}?larger=true`,PROVIDER);
+    const attempt = async (url = new URL(`/favicon/${encodeURIComponent(host)}?larger=true`,PROVIDER), provider = true) => {
       for (let redirects = 0; redirects <= 2; redirects++) {
         controller.signal.throwIfAborted();
         response = await fetch(url,{redirect:"manual",signal:controller.signal,headers:{accept:"image/png,image/jpeg,image/gif,image/webp,image/x-icon"}});
         if (response.status >= 300 && response.status < 400) {
           const location = response.headers.get("location");
           await response.body?.cancel();
-          if (!location || redirects === 2) throw new IconError("图标来源重定向无效。");
+          if (!provider || !location || redirects === 2) throw new IconError("图标来源重定向无效。");
           const next = new URL(location,url);
           if (next.origin !== PROVIDER || next.username || next.password) throw new IconError("图标来源重定向无效。");
           url = next;
@@ -75,13 +74,31 @@ async function download(host: string): Promise<Uint8Array<ArrayBuffer>> {
       }
       throw new IconError("图标来源重定向无效。");
     };
-    const operation = async () => {
+    const providerDownload = async () => {
       try { return await attempt(); }
       catch (caught) {
         // One retry shares the original deadline; do not retry validation, denial or rate-limit responses.
         if (controller.signal.aborted || caught instanceof IconError && !caught.retryable) throw caught;
         if (response?.body && !response.body.locked) void response.body.cancel().catch(()=>{});
         return await attempt();
+      }
+    };
+    const operation = async () => {
+      try { return await providerDownload(); }
+      catch (caught) {
+        if (controller.signal.aborted || caught instanceof IconError && caught.code !== "ICON_SOURCE_UNAVAILABLE") throw caught;
+        const providerError = caught instanceof IconError ? caught : new IconError("服务器暂时无法访问图标来源，请稍后重试。",502,false,"ICON_SOURCE_UNAVAILABLE");
+        if (response?.body && !response.body.locked) void response.body.cancel().catch(()=>{});
+        try {
+          // Cloudflare global fetch uses the public network, never a private service binding.
+          // Only HTTPS/default port and this fixed path; do not follow target redirects.
+          // Share the original deadline, validation and byte limit with the provider request.
+          return await attempt(new URL(`https://${host}/favicon.ico`),false);
+        } catch (fallbackError) {
+          if (fallbackError instanceof SvgIcon) throw fallbackError;
+          // An unavailable provider plus a failed fallback cannot prove that no icon exists.
+          throw providerError;
+        }
       }
     };
     return await Promise.race([operation(),new Promise<never>((_,reject)=>{
