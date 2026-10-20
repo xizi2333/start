@@ -1062,8 +1062,8 @@ function bindIconPicker() {
     }).catch(async caught=>{
       if (!unchanged()) return;
       try {
-        await browserSourceIcon(site,caught);
-        if (unchanged()) preview.innerHTML=iconPreview(original,true);
+        const source=await browserSourceIcon(site,caught);
+        if (unchanged()) preview.innerHTML=iconPreview(source,true);
       } catch {
         if (unchanged()) preview.innerHTML=`<span class="icon-picker-empty">${caught instanceof ApiError && caught.code==="ICON_NOT_FOUND"?"未找到站点图标":"图标暂无法验证"}</span>`;
       }

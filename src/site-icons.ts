@@ -1,8 +1,9 @@
 import { hasActiveSession } from "./auth";
 import { isIconPlaceholder } from "./icon-placeholder";
+import { ICON_PROVIDER_ORIGIN, iconFromLink } from "./icon-url";
 import { detectImage, imageHeaders, imageResponse, readLimited, saveImageBytes, type ImageEnv, type ImageRow } from "./image-library";
 
-const PROVIDER = "https://www.faviconextractor.com";
+const PROVIDER = ICON_PROVIDER_ORIGIN;
 const MAX_ICON_BYTES = 1024 * 1024;
 const TIMEOUT_MS = 5000;
 class IconError extends Error {
@@ -43,7 +44,7 @@ async function download(host: string): Promise<Uint8Array<ArrayBuffer>> {
   let deadline: ReturnType<typeof setTimeout> | undefined;
   try {
     const attempt = async () => {
-      let url = new URL(`/favicon/${encodeURIComponent(host)}?larger=true`,PROVIDER);
+      let url = new URL(iconFromLink(`https://${host}/`));
       for (let redirects = 0; redirects <= 2; redirects++) {
         controller.signal.throwIfAborted();
         response = await fetch(url,{redirect:"manual",signal:controller.signal,headers:{accept:"image/png,image/jpeg,image/gif,image/webp,image/x-icon"}});

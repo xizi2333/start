@@ -28,8 +28,8 @@ describe("手动图标获取和已验证预览",()=>{
   it.each([502,504])("来源 HTTP %s 时恢复浏览器直连同一第三方，仅返回外链且不上传",async status=>{
     const images=browserImage();
     const fetcher=vi.fn(async()=>Response.json({error:"来源请求失败",code:"ICON_SOURCE_UNAVAILABLE"},{status}));vi.stubGlobal("fetch",fetcher);
-    expect(await requestSiteIcon("https://ip.net.coffee/private?q=secret")).toEqual({iconUrl:"https://www.faviconextractor.com/favicon/ip.net.coffee?larger=true",hosted:false});
-    expect(images).toHaveLength(1);expect(images[0].src).toBe("https://www.faviconextractor.com/favicon/ip.net.coffee?larger=true");expect(images[0].referrerPolicy).toBe("no-referrer");
+    expect(await requestSiteIcon("https://ip.net.coffee/private?q=secret")).toEqual({iconUrl:"https://a.favicon.im/ip.net.coffee?larger=true&throw-error-on-404=true",hosted:false});
+    expect(images).toHaveLength(1);expect(images[0].src).toBe("https://a.favicon.im/ip.net.coffee?larger=true&throw-error-on-404=true");expect(images[0].referrerPolicy).toBe("no-referrer");
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
   it("浏览器也加载失败或服务端故障未标记来源问题时，保留原错误",async()=>{

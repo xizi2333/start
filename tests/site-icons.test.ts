@@ -39,7 +39,7 @@ describe.skipIf(!DatabaseSync)("自动站点图标",()=>{
       expect(await cachedSiteIcon(t.env,"https://example.com/new")).toBe(urls[0]);expect(fetcher).toHaveBeenCalledTimes(1);
       expect(await cachedSiteIcon(t.env,"https://sub.example.com/new")).toBe(urls[0]);expect(fetcher).toHaveBeenCalledTimes(2);
       expect(t.sql.prepare("SELECT hostname FROM site_icon_cache ORDER BY hostname").all().map((r:any)=>r.hostname)).toEqual(["example.com","sub.example.com"]);
-      expect(String(fetcher.mock.calls[0][0])).toBe("https://www.faviconextractor.com/favicon/example.com?larger=true");
+      expect(String(fetcher.mock.calls[0][0])).toBe("https://a.favicon.im/example.com?larger=true&throw-error-on-404=true");
       const list=await (await t.call("/api/admin/images")).json() as any;
       expect(list.items.filter((i:any)=>i.managedIcon)).toHaveLength(1);expect(list.items.find((i:any)=>i.managedIcon).folder).toBe("站点图标");
       expect((await (await t.call("/api/admin/images?visibility=private")).json() as any).items).toHaveLength(1);

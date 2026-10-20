@@ -1,6 +1,6 @@
 import {describe,expect,it} from "vitest";
 import {isIconPlaceholder} from "../src/icon-placeholder";
-import {providerIconSite} from "../src/icon-url";
+import {iconFromLink,providerIconSite} from "../src/icon-url";
 import {placeholderSvg} from "./icon-placeholder-fixture";
 const check=(source:string)=>isIconPlaceholder(new TextEncoder().encode(source));
 describe("第三方占位图识别",()=>{
@@ -13,6 +13,12 @@ describe("第三方占位图识别",()=>{
   });
   it("仅识别本站所用图标服务的固定来源链接",()=>{
     expect(providerIconSite("https://www.faviconextractor.com/favicon/go.sssc.nyc.mn?larger=true")).toBe("https://go.sssc.nyc.mn/");
-    for(const value of ["🌐","/icons/0123456789abcdef0123456789abcdef","https://other.example/favicon/site.example","https://www.faviconextractor.com/favicon/site.example%2Fevil"])expect(providerIconSite(value)).toBeNull();
+    expect(providerIconSite("https://a.favicon.im/chatgpt.com?larger=true&throw-error-on-404=true")).toBe("https://chatgpt.com/");
+    for(const value of ["🌐","/icons/0123456789abcdef0123456789abcdef","https://other.example/favicon/site.example","https://www.faviconextractor.com/favicon/site.example%2Fevil","https://a.favicon.im/site.example%2Fevil","https://a.favicon.im/path/site.example","https://user:pass@a.favicon.im/site.example"])expect(providerIconSite(value)).toBeNull();
+  });
+  it("统一使用新来源并明确要求未找到时返回 404，只发送域名",()=>{
+    for(const url of ["https://chatgpt.com/private?q=secret","chatgpt.com","http://chatgpt.com:8080/path"])
+      expect(iconFromLink(url)).toBe("https://a.favicon.im/chatgpt.com?larger=true&throw-error-on-404=true");
+    for(const url of ["file:///etc/passwd","javascript:alert(1)","not a domain"])expect(iconFromLink(url)).toBe("");
   });
 });
