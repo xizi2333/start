@@ -27,8 +27,9 @@ describe("手动图标获取和已验证预览",()=>{
   });
   it.each([502,504])("来源 HTTP %s 时恢复浏览器直连同一第三方，仅返回外链且不上传",async status=>{
     const images=browserImage();
-    const fetcher=vi.fn(async()=>Response.json({error:"来源请求失败",code:"ICON_SOURCE_UNAVAILABLE"},{status}));vi.stubGlobal("fetch",fetcher);
-    expect(await requestSiteIcon("https://ip.net.coffee/private?q=secret")).toEqual({iconUrl:"https://a.favicon.im/ip.net.coffee?larger=true&throw-error-on-404=true",hosted:false});
+    const error=status===502?"图标来源请求失败（HTTP 403），不代表站点没有图标。请稍后重试。":"获取图标超时，请稍后重试。";
+    const fetcher=vi.fn(async()=>Response.json({error,code:"ICON_SOURCE_UNAVAILABLE"},{status}));vi.stubGlobal("fetch",fetcher);
+    expect(await requestSiteIcon("https://ip.net.coffee/private?q=secret")).toEqual({iconUrl:"https://a.favicon.im/ip.net.coffee?larger=true&throw-error-on-404=true",hosted:false,sourceError:expect.stringContaining(error)});
     expect(images).toHaveLength(1);expect(images[0].src).toBe("https://a.favicon.im/ip.net.coffee?larger=true&throw-error-on-404=true");expect(images[0].referrerPolicy).toBe("no-referrer");
     expect(fetcher).toHaveBeenCalledTimes(1);
   });

@@ -1100,7 +1100,8 @@ function bindIconPicker() {
       siteInput.value = normalized;
       setEntryIcon(result.iconUrl);
       if (!result.hosted) app.querySelector<HTMLElement>("#entry-icon-preview")!.innerHTML=iconPreview(result.iconUrl,true);
-      notice(result.hosted?"图标已保存到图床，保存站点后生效。":"已获取第三方图标链接，未保存到图床、未验证占位图；保存站点后生效。");
+      if (result.hosted) notice("图标已保存到图床，保存站点后生效。");
+      else notice(`未保存到图床；当前仅使用第三方外链，未验证占位图。原因：${result.sourceError}`,"error");
     } catch (caught) {
       if (unchanged()) {
         if (caught instanceof ApiError && caught.code==="ICON_NOT_FOUND" && (!originalIcon || providerIconSite(originalIcon)===providerIconSite(iconFromLink(normalized)))) {

@@ -34,10 +34,13 @@ export async function siteIconPreview(url:string):Promise<Blob> {
   return new Blob([bytes],{type:preview.mime});
 }
 
-export async function requestSiteIcon(url: string): Promise<{iconUrl:string;hosted:boolean}> {
+export async function requestSiteIcon(url: string): Promise<{iconUrl:string;hosted:true}|{iconUrl:string;hosted:false;sourceError:string}> {
   let result:{iconUrl?:string;conversion?:{mime?:string;base64?:string}};
   try { result=await api("/api/admin/site-icons",{method:"POST",body:JSON.stringify({url,refresh:true})}); }
-  catch(caught) { return {iconUrl:await browserSourceIcon(url,caught),hosted:false}; }
+  catch(caught) {
+    const iconUrl=await browserSourceIcon(url,caught);
+    return {iconUrl,hosted:false,sourceError:caught instanceof Error?caught.message:"图标来源暂不可用。"};
+  }
   if (result.conversion) {
     if (result.conversion.mime!=="image/svg+xml" || typeof result.conversion.base64!=="string") throw new Error("图标转换响应无效。");
     const {svgIconPng}=await import("./svg-icon");
