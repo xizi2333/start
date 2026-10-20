@@ -43,11 +43,10 @@ async function download(host: string): Promise<Uint8Array<ArrayBuffer>> {
   // A separate deadline also covers stalled bodies and providers that ignore abort.
   let deadline: ReturnType<typeof setTimeout> | undefined;
   try {
-    const attempt = async () => {
-      let url = new URL(iconFromLink(`https://${host}/`));
+    const sourceResponse = async (url:URL,accept:string):Promise<Response> => {
       for (let redirects = 0; redirects <= 2; redirects++) {
         controller.signal.throwIfAborted();
-        response = await fetch(url,{redirect:"manual",signal:controller.signal,headers:{accept:"image/png,image/jpeg,image/gif,image/webp,image/x-icon"}});
+        response = await fetch(url,{redirect:"manual",signal:controller.signal,headers:{accept}});
         if (response.status >= 300 && response.status < 400) {
           const location = response.headers.get("location");
           await response.body?.cancel();
@@ -60,21 +59,44 @@ async function download(host: string): Promise<Uint8Array<ArrayBuffer>> {
         if ([404,410].includes(response.status)) throw new IconError("未找到站点图标。",404,false,"ICON_NOT_FOUND");
         if (!response.ok) throw new IconError(`图标来源请求失败（HTTP ${response.status}），不代表站点没有图标。请稍后重试。`,502,
           [408,425,500,502,503,504].includes(response.status) && !response.headers.has("retry-after"),"ICON_SOURCE_UNAVAILABLE");
-        let bytes:Uint8Array<ArrayBuffer>;
-        try { bytes=await readLimited(response,MAX_ICON_BYTES); }
-        catch (caught) {
-          if (caught instanceof Error && /大小限制/.test(caught.message)) throw new IconError("图标超过 1 MB 限制。",413);
-          if (caught instanceof Error && /文件为空/.test(caught.message)) throw new IconError("图标来源返回空文件。",415);
-          throw caught;
-        }
-        if (isIconPlaceholder(bytes)) throw new IconError("未找到站点图标。",404,false,"ICON_NOT_FOUND");
-        if (!detectImage(bytes)) {
-          if (svgImage(bytes)) throw new SvgIcon(bytes);
-          throw new IconError("图标格式无效，仅支持 PNG、JPEG、GIF、WebP、ICO，SVG 需转换。",415);
-        }
-        return bytes;
+        return response;
       }
       throw new IconError("图标来源重定向无效。");
+    };
+    const attempt = async () => {
+      const url=new URL(iconFromLink(`https://${host}/`)), metadataUrl=new URL(url);
+      metadataUrl.searchParams.set("response","json");
+      const metadataResponse=await sourceResponse(metadataUrl,"application/json");
+      let metadataBytes:Uint8Array<ArrayBuffer>;
+      try { metadataBytes=await readLimited(metadataResponse,16384); }
+      catch(caught) {
+        if (caught instanceof Error && /大小限制|文件为空/.test(caught.message))
+          throw new IconError("图标来源元数据无效，请稍后重试。",502,false,"ICON_METADATA_INVALID");
+        throw caught;
+      }
+      let metadata:unknown;
+      try { metadata=JSON.parse(new TextDecoder().decode(metadataBytes)); }
+      catch { throw new IconError("图标来源元数据无效，请稍后重试。",502,false,"ICON_METADATA_INVALID"); }
+      if (!metadata || typeof metadata!=="object" || Array.isArray(metadata) ||
+          !("source" in metadata) || typeof metadata.source!=="string" || !metadata.source.trim() || metadata.source.length>100)
+        throw new IconError("图标来源元数据无效，请稍后重试。",502,false,"ICON_METADATA_INVALID");
+      if (metadata.source.trim().toLowerCase()==="default" || "sourceUrl" in metadata && metadata.sourceUrl==="default.svg")
+        throw new IconError("未找到站点图标。",404,false,"ICON_NOT_FOUND");
+      // Never follow metadata.url/sourceUrl: download only the fixed provider image endpoint.
+      const imageResponse=await sourceResponse(url,"image/png,image/jpeg,image/gif,image/webp,image/x-icon");
+      let bytes:Uint8Array<ArrayBuffer>;
+      try { bytes=await readLimited(imageResponse,MAX_ICON_BYTES); }
+      catch (caught) {
+        if (caught instanceof Error && /大小限制/.test(caught.message)) throw new IconError("图标超过 1 MB 限制。",413);
+        if (caught instanceof Error && /文件为空/.test(caught.message)) throw new IconError("图标来源返回空文件。",415);
+        throw caught;
+      }
+      if (isIconPlaceholder(bytes)) throw new IconError("未找到站点图标。",404,false,"ICON_NOT_FOUND");
+      if (!detectImage(bytes)) {
+        if (svgImage(bytes)) throw new SvgIcon(bytes);
+        throw new IconError("图标格式无效，仅支持 PNG、JPEG、GIF、WebP、ICO，SVG 需转换。",415);
+      }
+      return bytes;
     };
     const operation = async () => {
       try { return await attempt(); }

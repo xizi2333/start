@@ -25,12 +25,17 @@ describe("手动图标获取和已验证预览",()=>{
     vi.stubGlobal("fetch",async()=>Response.json({error:"获取失败",code:status===404?"ICON_NOT_FOUND":"ICON_SOURCE_UNAVAILABLE"},{status}));
     await expect(requestSiteIcon(url)).rejects.toMatchObject({status});expect(ImageSpy).not.toHaveBeenCalled();
   });
+  it("元数据无法验证时不会用可能包含默认占位图的外链兜底",async()=>{
+    const ImageSpy=vi.fn();vi.stubGlobal("Image",ImageSpy);
+    vi.stubGlobal("fetch",async()=>Response.json({error:"图标来源元数据无效。",code:"ICON_METADATA_INVALID"},{status:502}));
+    await expect(requestSiteIcon(url)).rejects.toMatchObject({code:"ICON_METADATA_INVALID"});expect(ImageSpy).not.toHaveBeenCalled();
+  });
   it.each([502,504])("来源 HTTP %s 时恢复浏览器直连同一第三方，仅返回外链且不上传",async status=>{
     const images=browserImage();
     const error=status===502?"图标来源请求失败（HTTP 403），不代表站点没有图标。请稍后重试。":"获取图标超时，请稍后重试。";
     const fetcher=vi.fn(async()=>Response.json({error,code:"ICON_SOURCE_UNAVAILABLE"},{status}));vi.stubGlobal("fetch",fetcher);
-    expect(await requestSiteIcon("https://ip.net.coffee/private?q=secret")).toEqual({iconUrl:"https://a.favicon.im/ip.net.coffee?larger=true&throw-error-on-404=true",hosted:false,sourceError:expect.stringContaining(error)});
-    expect(images).toHaveLength(1);expect(images[0].src).toBe("https://a.favicon.im/ip.net.coffee?larger=true&throw-error-on-404=true");expect(images[0].referrerPolicy).toBe("no-referrer");
+    expect(await requestSiteIcon("https://ip.net.coffee/private?q=secret")).toEqual({iconUrl:"https://favicon.vemetric.com/ip.net.coffee?size=128&format=png",hosted:false,sourceError:expect.stringContaining(error)});
+    expect(images).toHaveLength(1);expect(images[0].src).toBe("https://favicon.vemetric.com/ip.net.coffee?size=128&format=png");expect(images[0].referrerPolicy).toBe("no-referrer");
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
   it("浏览器也加载失败或服务端故障未标记来源问题时，保留原错误",async()=>{

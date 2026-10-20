@@ -14,11 +14,12 @@ describe("第三方占位图识别",()=>{
   it("仅识别本站所用图标服务的固定来源链接",()=>{
     expect(providerIconSite("https://www.faviconextractor.com/favicon/go.sssc.nyc.mn?larger=true")).toBe("https://go.sssc.nyc.mn/");
     expect(providerIconSite("https://a.favicon.im/chatgpt.com?larger=true&throw-error-on-404=true")).toBe("https://chatgpt.com/");
+    expect(providerIconSite("https://favicon.vemetric.com/chatgpt.com?size=128&format=png")).toBe("https://chatgpt.com/");
     for(const value of ["🌐","/icons/0123456789abcdef0123456789abcdef","https://other.example/favicon/site.example","https://www.faviconextractor.com/favicon/site.example%2Fevil","https://a.favicon.im/site.example%2Fevil","https://a.favicon.im/path/site.example","https://user:pass@a.favicon.im/site.example"])expect(providerIconSite(value)).toBeNull();
   });
-  it("统一使用新来源并明确要求未找到时返回 404，只发送域名",()=>{
+  it("统一使用 Vemetric 的固定图片格式及尺寸，只发送域名",()=>{
     for(const url of ["https://chatgpt.com/private?q=secret","chatgpt.com","http://chatgpt.com:8080/path"])
-      expect(iconFromLink(url)).toBe("https://a.favicon.im/chatgpt.com?larger=true&throw-error-on-404=true");
+      expect(iconFromLink(url)).toBe("https://favicon.vemetric.com/chatgpt.com?size=128&format=png");
     for(const url of ["file:///etc/passwd","javascript:alert(1)","not a domain"])expect(iconFromLink(url)).toBe("");
   });
 });
