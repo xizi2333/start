@@ -12,11 +12,14 @@ export function mergeEntryChanges(navigation: NavigationPayload, changes: EntryC
   return { ...navigation, entries: [...entries.values()].sort(byOrder), subcategories: [...subcategories.values()].sort(byOrder) };
 }
 
-export function applyNavigationOrder(navigation: NavigationPayload, kind: "category" | "entry", ids: number[]): NavigationPayload {
+export function applyNavigationOrder(navigation: NavigationPayload, kind: "category" | "subcategory" | "entry", ids: number[]): NavigationPayload {
   const positions = new Map(ids.map((id, index) => [id, index + 1]));
   if (kind === "category") return { ...navigation, categories: navigation.categories
     .map((category) => ({ ...category, sortOrder: positions.get(category.id) ?? category.sortOrder }))
     .sort((left, right) => left.sortOrder - right.sortOrder || left.id - right.id) };
+  if (kind === "subcategory") return { ...navigation, subcategories: navigation.subcategories
+    .map((subcategory) => positions.has(subcategory.id) ? { ...subcategory, sortOrder: positions.get(subcategory.id)! } : subcategory)
+    .sort((left, right) => left.categoryId - right.categoryId || left.sortOrder - right.sortOrder || left.id - right.id) };
   return mergeEntryChanges(navigation, { subcategories: [], entries: navigation.entries.filter((entry) => positions.has(entry.id))
     .map((entry) => ({ ...entry, sortOrder: positions.get(entry.id)! })) });
 }

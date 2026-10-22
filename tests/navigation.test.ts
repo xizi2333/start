@@ -48,6 +48,17 @@ describe("导航筛选与排序", () => {
     expect(navigation.categories[0].sortOrder).toBe(1);
   });
 
+  it("子分类排序只更新当前分类顺序，保留站点归属和其他分类，不修改旧快照", () => {
+    const snapshot = { ...navigation, subcategories: [navigation.subcategories[0],
+      { id: 3, categoryId: 1, name: "脚本", sortOrder: 2 }, navigation.subcategories[1]] };
+    const updated = applyNavigationOrder(snapshot, "subcategory", [3, 1]);
+    expect(updated.subcategories.map(({ id, sortOrder }) => [id, sortOrder])).toEqual([[3, 1], [1, 2], [2, 1]]);
+    expect(updated.subcategories[2]).toBe(snapshot.subcategories[2]);
+    expect(updated.entries).toBe(snapshot.entries);
+    expect(updated.categories).toBe(snapshot.categories);
+    expect(snapshot.subcategories.map(({ id, sortOrder }) => [id, sortOrder])).toEqual([[1, 1], [3, 2], [2, 1]]);
+  });
+
   it("合并新增站点及新子分类，不丢失其他站点或修改原快照", () => {
     const added = { ...entry(6, 1, "private", "新组"), privateNote: "私密备注", nextReminderAt: 100 };
     const updated = mergeEntryChanges(navigation, { entries: [added], subcategories: [{ id: 3, categoryId: 1, name: "新组", sortOrder: 2 }] });

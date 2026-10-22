@@ -317,7 +317,7 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
     ? `<div class="tab-row"><div class="category-tabs" role="tablist" aria-label="导航分类">${navigation.categories.map((item) => `<button type="button" data-category="${item.id}" class="category-tab ${item.id === category?.id ? "active" : ""} ${state.isManaging ? "is-draggable" : ""}" role="tab" aria-controls="category-panel" id="category-${item.id}" aria-selected="${item.id === category?.id}"${state.isManaging ? ` draggable="true" data-drag-kind="category" data-drag-id="${item.id}"` : ""}>${escape(item.name)}<span>${navigation.entries.filter((entry) => entry.categoryId === item.id).length}</span></button>`).join("")}</div></div>`
     : "";
   const subcategoryTabs = category
-    ? `<div class="tab-row subcategory-row"><div class="subcategory-tabs" role="tablist" aria-label="子分类">${subcategories.map((subcategory) => `<button type="button" data-subcategory="${escape(subcategory.name)}" class="subcategory-tab ${state.selectedSubcategory === subcategory.name ? "active" : ""}" role="tab" aria-controls="subcategory-panel" id="subcategory-${subcategory.id}" aria-selected="${state.selectedSubcategory === subcategory.name}">${escape(subcategory.name)} (${categoryEntries.filter((entry) => entry.subcategory === subcategory.name).length})</button>`).join("")}${admin && ungroupedCount ? `<button type="button" data-subcategory-filter="ungrouped" class="subcategory-tab ${state.selectedSubcategory === null ? "active" : ""}" role="tab" aria-controls="subcategory-panel" id="subcategory-ungrouped" aria-selected="${state.selectedSubcategory === null}">未分组 (${ungroupedCount})</button>` : ""}</div></div>`
+    ? `<div class="tab-row subcategory-row"><div class="subcategory-tabs" role="tablist" aria-label="子分类">${subcategories.map((subcategory) => `<button type="button" data-subcategory="${escape(subcategory.name)}" class="subcategory-tab ${state.selectedSubcategory === subcategory.name ? "active" : ""} ${admin && state.isManaging ? "is-draggable" : ""}"${admin && state.isManaging ? ` draggable="true" data-drag-kind="subcategory" data-drag-id="${subcategory.id}" data-drag-category-id="${subcategory.categoryId}"` : ""} role="tab" aria-controls="subcategory-panel" id="subcategory-${subcategory.id}" aria-selected="${state.selectedSubcategory === subcategory.name}">${escape(subcategory.name)} (${categoryEntries.filter((entry) => entry.subcategory === subcategory.name).length})</button>`).join("")}${admin && ungroupedCount ? `<button type="button" data-subcategory-filter="ungrouped" class="subcategory-tab ${state.selectedSubcategory === null ? "active" : ""}" role="tab" aria-controls="subcategory-panel" id="subcategory-ungrouped" aria-selected="${state.selectedSubcategory === null}">未分组 (${ungroupedCount})</button>` : ""}</div></div>`
     : "";
 
   const content = admin || navigation.categories.length
@@ -432,7 +432,7 @@ function entryForm(categories: Category[]): string {
 
 function subcategoryForm(): string {
   const subcategory = state.editingSubcategory;
-  return modalShell(subcategory ? "编辑子分类" : "新建子分类", `<form id="subcategory-form" class="stack-form">${subcategory ? `<div class="form-actions group-order">${moveButtons("subcategory", subcategory.id)}</div>` : ""}<label>子分类名称<input name="name" required maxlength="80" value="${escape(subcategory?.name)}" autofocus /></label>${subcategory ? "<p class=\"form-hint\">修改名称会同步更新该子分类下站点的归属。</p>" : ""}<div class="form-actions"><button class="primary-button" type="submit">${subcategory ? "保存子分类" : "创建子分类"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
+  return modalShell(subcategory ? "编辑子分类" : "新建子分类", `<form id="subcategory-form" class="stack-form"><label>子分类名称<input name="name" required maxlength="80" value="${escape(subcategory?.name)}" autofocus /></label>${subcategory ? "<p class=\"form-hint\">修改名称会同步更新该子分类下站点的归属。</p>" : ""}<div class="form-actions"><button class="primary-button" type="submit">${subcategory ? "保存子分类" : "创建子分类"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
 }
 
 function remindersModal(): string {
@@ -778,19 +778,18 @@ function bindNavigationEvents(admin: boolean) {
   }
 }
 
-type DraggedItem = { kind: "category" | "entry"; id: number; categoryId?: number; element: HTMLElement };
+type DraggedItem = { kind: "category" | "subcategory" | "entry"; id: number; categoryId?: number; element: HTMLElement };
 
-function moveButtons(kind: DraggedItem["kind"] | "subcategory", id: number): string {
+function moveButtons(kind: "category" | "entry", id: number): string {
   const items = kind === "category" ? state.navigation?.categories ?? []
-    : kind === "subcategory" ? state.navigation?.subcategories.filter((item) => item.categoryId === state.selectedCategory) ?? []
     : state.navigation?.entries.filter((entry) => entry.categoryId === state.selectedCategory && matchesSubcategory(entry, state.selectedSubcategory)) ?? [];
   const index = items.findIndex((item) => item.id === id);
-  const title = kind === "category" ? "分类" : kind === "subcategory" ? "子分类" : "站点";
+  const title = kind === "category" ? "分类" : "站点";
   return actionButton(kind === "entry" ? "前移" : `${title}前移`, `move-${kind}`, id, `data-direction="previous" aria-label="前移${title}" ${index <= 0 ? "disabled" : ""}`)
     + actionButton(kind === "entry" ? "后移" : `${title}后移`, `move-${kind}`, id, `data-direction="next" aria-label="后移${title}" ${index < 0 || index >= items.length - 1 ? "disabled" : ""}`);
 }
 
-async function moveItem(button: HTMLButtonElement, kind: DraggedItem["kind"], id: number) {
+async function moveItem(button: HTMLButtonElement, kind: "category" | "entry", id: number) {
   if (mutationPending) return;
   const element = app.querySelector<HTMLElement>(`[data-drag-kind="${kind}"][data-drag-id="${id}"]`);
   if (!element?.parentElement) return;
@@ -803,26 +802,24 @@ async function moveItem(button: HTMLButtonElement, kind: DraggedItem["kind"], id
   (buttons.find((candidate) => candidate.dataset.direction === button.dataset.direction) ?? buttons[0])?.focus();
 }
 
-async function moveGroup(button: HTMLButtonElement, kind: "category" | "subcategory", id: number) {
+async function moveGroup(button: HTMLButtonElement, id: number) {
   const navigation = state.navigation;
   if (!navigation) return;
-  const categoryId = state.editingSubcategory?.categoryId ?? state.selectedCategory;
-  const items = kind === "category" ? navigation.categories : navigation.subcategories.filter((item) => item.categoryId === categoryId);
+  const items = navigation.categories;
   const ids = items.map((item) => item.id);
   const index = ids.indexOf(id);
   const target = index + (button.dataset.direction === "previous" ? -1 : 1);
   if (index < 0 || target < 0 || target >= ids.length || !beginMutation(button)) return;
   [ids[index], ids[target]] = [ids[target], ids[index]];
   try {
-    await api(`/api/admin/${kind === "category" ? "categories" : "subcategories"}/reorder`, { method: "POST", body: JSON.stringify({ categoryId, ids }) });
+    await api("/api/admin/categories/reorder", { method: "POST", body: JSON.stringify({ ids }) });
     const positions = new Map(ids.map((itemId, order) => [itemId, order + 1]));
     for (const item of items) item.sortOrder = positions.get(item.id)!;
-    if (kind === "category") navigation.categories.sort((a, b) => a.sortOrder - b.sortOrder);
-    else navigation.subcategories.sort((a, b) => a.categoryId - b.categoryId || a.sortOrder - b.sortOrder);
+    navigation.categories.sort((a, b) => a.sortOrder - b.sortOrder);
     // Update only the order controls so unsaved form fields and their dirty state survive.
     const controls = app.querySelector(".group-order");
     if (controls) {
-      controls.innerHTML = moveButtons(kind, id);
+      controls.innerHTML = moveButtons("category", id);
       controls.querySelectorAll<HTMLButtonElement>("[data-action]").forEach((node) => node.addEventListener("click", () => void handleAdminAction(node)));
     }
     notice("排序已保存。");
@@ -844,7 +841,7 @@ function moveDuringDrag(dragged: DraggedItem, target: HTMLElement, event: DragEv
   const rect = target.getBoundingClientRect();
   const targetCenterY = rect.top + rect.height / 2;
   const isDifferentRow = Math.abs(event.clientY - targetCenterY) > rect.height / 4;
-  const placeBefore = dragged.kind === "category"
+  const placeBefore = dragged.kind !== "entry"
     ? event.clientX < rect.left + rect.width / 2
     : isDifferentRow ? event.clientY < targetCenterY : event.clientX < rect.left + rect.width / 2;
   parent.insertBefore(dragged.element, placeBefore ? target : target.nextElementSibling);
@@ -868,7 +865,7 @@ function orderedIdsFromDom(dragged: DraggedItem): number[] {
     .filter((node): node is HTMLElement => node instanceof HTMLElement && node.dataset.dragKind === dragged.kind)
     .filter((node) => dragged.kind !== "entry" || Number(node.dataset.dragCategoryId) === dragged.categoryId)
     .map((node) => Number(node.dataset.dragId));
-  if (dragged.kind === "category") return visible;
+  if (dragged.kind !== "entry") return visible;
   return mergeVisibleOrder(navigation.entries.filter((entry) => entry.categoryId === dragged.categoryId).map((entry) => entry.id), visible);
 }
 
@@ -896,12 +893,13 @@ function bindDragSorting() {
   };
 
   bindContainer(".category-tabs", "category");
+  bindContainer(".subcategory-tabs", "subcategory");
   bindContainer(".navigation-grid", "entry");
 
   app.querySelectorAll<HTMLElement>("[data-drag-kind]").forEach((node) => {
     node.addEventListener("dragstart", (event) => {
       const kind = node.dataset.dragKind;
-      if (mutationPending || (kind !== "category" && kind !== "entry") || (kind === "entry" && event.target instanceof Element && event.target.closest("button"))) {
+      if (mutationPending || (kind !== "category" && kind !== "subcategory" && kind !== "entry") || (kind === "entry" && event.target instanceof Element && event.target.closest("button"))) {
         event.preventDefault();
         return;
       }
@@ -915,9 +913,11 @@ function bindDragSorting() {
       }
     });
     node.addEventListener("dragend", () => {
+      const cancelledSubcategory = dragged?.kind === "subcategory" && !mutationPending;
       dragImage.remove();
       dragged = null;
       clearDragState();
+      if (cancelledSubcategory) renderAdminView();
     });
     node.addEventListener("dragover", (event) => {
       if (!dragged || dragged.element === node || dragged.kind !== node.dataset.dragKind || (dragged.kind === "entry" && dragged.categoryId !== Number(node.dataset.dragCategoryId))) return;
@@ -941,6 +941,7 @@ async function saveDraggedOrder(dragged: DraggedItem) {
   if (!navigation) return;
   const previous = dragged.kind === "category"
     ? navigation.categories.map((category) => category.id)
+    : dragged.kind === "subcategory" ? navigation.subcategories.filter((subcategory) => subcategory.categoryId === dragged.categoryId).map((subcategory) => subcategory.id)
     : navigation.entries.filter((entry) => entry.categoryId === dragged.categoryId).map((entry) => entry.id);
   const ordered = orderedIdsFromDom(dragged);
   if (!ordered.length || sameOrder(ordered, previous)) return;
@@ -949,7 +950,7 @@ async function saveDraggedOrder(dragged: DraggedItem) {
     if (dragged.kind === "category") {
       await api("/api/admin/categories/reorder", { method: "POST", body: JSON.stringify({ ids: ordered }) });
     } else {
-      await api("/api/admin/entries/reorder", { method: "POST", body: JSON.stringify({ categoryId: dragged.categoryId, ids: ordered }) });
+      await api(`/api/admin/${dragged.kind === "subcategory" ? "subcategories" : "entries"}/reorder`, { method: "POST", body: JSON.stringify({ categoryId: dragged.categoryId, ids: ordered }) });
     }
     notice("排序已保存。");
     state.navigation = applyNavigationOrder(navigation, dragged.kind, ordered);
@@ -1419,8 +1420,8 @@ async function handleAdminAction(node: HTMLButtonElement) {
     app.querySelector<HTMLButtonElement>('[data-action="toggle-select-visible"]')?.focus();
     return;
   }
-  if (action === "move-subcategory" || action === "move-category") {
-    await moveGroup(node, action === "move-category" ? "category" : "subcategory", id);
+  if (action === "move-category") {
+    await moveGroup(node, id);
     return;
   }
   if (action === "move-entry") {

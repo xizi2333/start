@@ -117,7 +117,7 @@ input:focus, select:focus, textarea:focus { border-color: #3b82f6; box-shadow: 0
 .nav-card.is-managing { border-color: #b7cae9; }
 .is-draggable { cursor: grab; user-select: none; }
 .is-dragging { cursor: grabbing; opacity: .48; }
-.category-tab.is-drag-target, .nav-card.is-drag-target { border-color: #3978df; box-shadow: 0 0 0 3px #3b82f62b; }
+.category-tab.is-drag-target, .subcategory-tab.is-drag-target, .nav-card.is-drag-target { border-color: #3978df; box-shadow: 0 0 0 3px #3b82f62b; }
 .nav-card.is-dragging { transform: scale(.98); }
 .nav-card-link { display: flex; min-height: 150px; box-sizing: border-box; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 14px 16px; color: inherit; text-align: center; text-decoration: none; -webkit-user-drag: none; user-select: none; }
 .nav-card-link * { -webkit-user-drag: none; }
