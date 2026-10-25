@@ -5,6 +5,7 @@ import { emojiPool, assignFallbackIcons } from "./icons";
 import { isImageIcon, iconFromLink, providerIconSite } from "./icon-url";
 import { browserSourceIcon, requestSiteIcon, siteIconPreview } from "./site-icon-client";
 import { layoutToggleMarkup, themeToggleMarkup } from "./appearance";
+import { matchesEntryTag, parseTagInput } from "./tags";
 import { checkInTiming, renewalDate, subscriptionTiming } from "./reminder-display";
 import { matchingEntries } from "./url-matching";
 import { loadPinyinSearch, searchNavigation } from "./search";
@@ -67,6 +68,7 @@ let fallbackIcons = new Map<number, string>();
 let fallbackSource: Entry[] | undefined;
 const selectedEntries = new Set<number>();
 const subcategorySelections = new Map<number, SubcategoryFilter>();
+let selectedTag = "";
 const subcategoryScrollPositions = new Map<number, number>();
 let stopDragScrolling = () => {};
 let mutationPending = false;
@@ -238,10 +240,14 @@ function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string
   return `<article class="nav-card ${managing ? "is-managing is-draggable" : ""}"${managing ? ` draggable="true" data-drag-kind="entry" data-drag-id="${entry.id}" data-drag-category-id="${entry.categoryId}"` : ""}>
     <a class="nav-card-link" href="${escape(entry.url)}" target="_blank" rel="noopener noreferrer" draggable="false">
       ${cardIcon(entry)}
-      <span class="card-content"><strong class="card-title">${escape(entry.title)}</strong>${notes}${adminMeta}</span>
+      <span class="card-content"><strong class="card-title">${escape(entry.title)}</strong>${notes}${adminMeta}${showPrivateNote ? entryTags(entry) : ""}</span>
     </a>
     ${controls}
   </article>`;
+}
+
+function entryTags(entry: Entry): string {
+  return entry.tags?.length ? `<span class="card-tags" aria-label="仅管理员可见的标签">${entry.tags.map((tag) => `<span class="entry-tag">${escape(tag)}</span>`).join("")}</span>` : "";
 }
 
 function internalSearchPanel(navigation: NavigationPayload, admin: boolean): string {
@@ -252,7 +258,7 @@ function internalSearchPanel(navigation: NavigationPayload, admin: boolean): str
     const location = entry.subcategory ? `${categoryName} / ${entry.subcategory}` : categoryName;
     return `<div class="internal-search-row"><a class="internal-search-result" href="${escape(entry.url)}" target="_blank" rel="noopener noreferrer">
       ${cardIcon(entry)}
-      <span class="internal-search-result-body"><strong class="internal-search-result-title">${escape(entry.title)}</strong><span class="internal-search-result-meta">${escape(location)} · ${escape(entry.url)}</span></span>
+      <span class="internal-search-result-body"><strong class="internal-search-result-title">${escape(entry.title)}</strong><span class="internal-search-result-meta">${escape(location)} · ${escape(entry.url)}</span>${admin ? entryTags(entry) : ""}</span>
       <span class="internal-search-result-arrow" aria-hidden="true">↗</span>
     </a>${admin ? actionButton("编辑", "edit-entry", entry.id, `data-search-result-edit aria-label="编辑 ${escape(entry.title)}"`) : ""}</div>`;
   }).join("");
@@ -311,7 +317,13 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
   const ungroupedCount = categoryEntries.filter((entry) => matchesSubcategory(entry, null)).length;
   if (((!admin || !ungroupedCount) && state.selectedSubcategory === null) || (state.selectedSubcategory !== null && !subcategories.some((subcategory) => subcategory.name === state.selectedSubcategory))) state.selectedSubcategory = subcategories[0]?.name ?? null;
   if (category) subcategorySelections.set(category.id, state.selectedSubcategory);
-  const entries = categoryEntries.filter((entry) => matchesSubcategory(entry, state.selectedSubcategory));
+  const groupEntries = categoryEntries.filter((entry) => matchesSubcategory(entry, state.selectedSubcategory));
+  const tags = new Map<string, string>();
+  if (admin) for (const entry of groupEntries) for (const tag of entry.tags ?? []) if (!tags.has(tag.toLocaleLowerCase())) tags.set(tag.toLocaleLowerCase(), tag);
+  if (!tags.has(selectedTag.toLocaleLowerCase())) selectedTag = "";
+  const entries = groupEntries.filter((entry) => !admin || matchesEntryTag(entry.tags, selectedTag));
+  if (admin) for (const id of selectedEntries) if (!entries.some((entry) => entry.id === id)) selectedEntries.delete(id);
+  const tagFilter = admin && tags.size ? `<div class="tag-filter-row"><label for="entry-tag-filter">标签筛选（当前子分类）</label><select id="entry-tag-filter"><option value="">不限标签</option>${[...tags].map(([key, tag]) => `<option value="${escape(key)}" ${key === selectedTag.toLocaleLowerCase() ? "selected" : ""}>${escape(tag)}</option>`).join("")}</select><span role="status">显示 ${entries.length} / ${groupEntries.length} 个站点 · 标签仅管理员可见</span></div>` : "";
   const activeSubcategory = subcategories.find((subcategory) => subcategory.name === state.selectedSubcategory);
   const empty = category
     ? `<div class="empty-state"><h2>${activeSubcategory ? `${escape(activeSubcategory.name)} 子分类暂无站点` : state.selectedSubcategory === null && subcategories.length ? "暂无未分组站点" : `${escape(category.name)} 还没有站点`}</h2><p>${state.isManaging ? "添加站点或切换其他子分类。" : "管理员暂未在此分组添加可见内容。"}</p>${state.isManaging ? actionButton("添加站点", "new-entry", undefined, "", "primary-button") : ""}</div>`
@@ -328,6 +340,7 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
       ${categoryTabs}
       <div id="category-panel" ${category ? `role="tabpanel" aria-labelledby="category-${category.id}"` : 'aria-label="导航内容"'}>
       ${subcategoryTabs}
+      ${tagFilter}
       ${admin ? categoryTools(category, activeSubcategory) : ""}
       <div class="navigation-grid" id="subcategory-panel" ${category ? `role="tabpanel" aria-labelledby="${activeSubcategory ? `subcategory-${activeSubcategory.id}` : state.selectedSubcategory === null && ungroupedCount ? "subcategory-ungrouped" : `category-${category.id}`}"` : 'aria-label="导航站点"'}>${entries.length ? entries.map((entry) => card(entry, state.isManaging, admin)).join("") : admin ? empty : ""}</div>
       </div>
@@ -430,7 +443,7 @@ function entryForm(categories: Category[]): string {
   const categoryId = entry?.categoryId ?? state.selectedCategory ?? categories[0]?.id;
   const subcategory = entry ? entry.subcategory : state.selectedSubcategory;
   const reminderMode = entry?.reminderMode ?? "calendar";
-  return modalShell(entry ? "编辑站点" : "添加站点", `<form id="entry-form" class="stack-form"><label class="sr-only" for="entry-category">分类</label><select id="entry-category" name="categoryId" required>${categories.map((category) => `<option value="${category.id}" ${category.id === categoryId ? "selected" : ""}>${escape(category.name)}</option>`).join("")}</select><div class="entry-primary-row"><label>站点名称<input name="title" required maxlength="120" value="${escape(entry?.title)}" autofocus /></label><div class="entry-icon-field"><span>图标</span>${iconPicker(entry?.icon)}</div></div><label>链接 URL<input id="entry-url" name="url" required type="url" maxlength="2000" value="${escape(entry?.url)}" aria-describedby="duplicate-hint" /></label><div id="duplicate-hint" class="duplicate-hint" role="status"></div><div class="form-two"><label>子分类<select id="entry-subcategory" name="subcategory">${subcategoryOptions(categoryId, subcategory)}</select></label><label class="reminder-interval-field">签到间隔<span class="reminder-interval-control"><input name="reminderIntervalDays" type="number" min="1" max="3660" value="${escape(entry?.reminderIntervalDays)}" /><select name="reminderMode"><option value="calendar" ${reminderMode === "calendar" ? "selected" : ""}>天</option><option value="elapsed" ${reminderMode === "elapsed" ? "selected" : ""}>小时</option></select><button class="reminder-help" type="button" aria-label="签到间隔说明" data-tooltip="选择“天”时按北京时间自然日计算，次日凌晨 0 点刷新；选择“小时”时，从完成签到起累计满小时后提醒。">?</button></span></label></div><div class="form-two form-notes"><label>公开备注<textarea name="note" maxlength="500" rows="2">${escape(entry?.note)}</textarea></label><label>私密备注<textarea name="privateNote" maxlength="500" rows="2">${escape(entry?.privateNote)}</textarea></label></div><label>访客可见性<select name="visibility"><option value="private" ${entry?.visibility !== "public" ? "selected" : ""}>私密</option><option value="public" ${entry?.visibility === "public" ? "selected" : ""}>公开</option></select></label><div class="form-actions"><button class="primary-button" type="submit">${entry ? "保存站点" : "添加站点"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
+  return modalShell(entry ? "编辑站点" : "添加站点", `<form id="entry-form" class="stack-form"><label class="sr-only" for="entry-category">分类</label><select id="entry-category" name="categoryId" required>${categories.map((category) => `<option value="${category.id}" ${category.id === categoryId ? "selected" : ""}>${escape(category.name)}</option>`).join("")}</select><div class="entry-primary-row"><label>站点名称<input name="title" required maxlength="120" value="${escape(entry?.title)}" autofocus /></label><div class="entry-icon-field"><span>图标</span>${iconPicker(entry?.icon)}</div></div><label>链接 URL<input id="entry-url" name="url" required type="url" maxlength="2000" value="${escape(entry?.url)}" aria-describedby="duplicate-hint" /></label><div id="duplicate-hint" class="duplicate-hint" role="status"></div><div class="form-two"><label>子分类<select id="entry-subcategory" name="subcategory">${subcategoryOptions(categoryId, subcategory)}</select></label><label class="reminder-interval-field">签到间隔<span class="reminder-interval-control"><input name="reminderIntervalDays" type="number" min="1" max="3660" value="${escape(entry?.reminderIntervalDays)}" /><select name="reminderMode"><option value="calendar" ${reminderMode === "calendar" ? "selected" : ""}>天</option><option value="elapsed" ${reminderMode === "elapsed" ? "selected" : ""}>小时</option></select><button class="reminder-help" type="button" aria-label="签到间隔说明" data-tooltip="选择“天”时按北京时间自然日计算，次日凌晨 0 点刷新；选择“小时”时，从完成签到起累计满小时后提醒。">?</button></span></label></div><div class="form-two form-notes"><label>公开备注<textarea name="note" maxlength="500" rows="2">${escape(entry?.note)}</textarea></label><label>私密备注<textarea name="privateNote" maxlength="500" rows="2">${escape(entry?.privateNote)}</textarea></label></div><label>标签（仅自己可见）<input name="tags" maxlength="500" value="${escape(entry?.tags?.join("，"))}" placeholder="例如：Docker，IPv6，需签到" aria-describedby="entry-tags-hint" /></label><p id="entry-tags-hint" class="form-hint">用逗号分隔，最多 10 个，每个最多 24 个字符；支持站内搜索和当前子分类筛选。</p><label>访客可见性<select name="visibility"><option value="private" ${entry?.visibility !== "public" ? "selected" : ""}>私密</option><option value="public" ${entry?.visibility === "public" ? "selected" : ""}>公开</option></select></label><div class="form-actions"><button class="primary-button" type="submit">${entry ? "保存站点" : "添加站点"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
 }
 
 function subcategoryForm(): string {
@@ -751,6 +764,7 @@ function bindNavigationEvents(admin: boolean) {
   }));
   app.querySelectorAll<HTMLButtonElement>("[data-category]").forEach((node) => node.addEventListener("click", () => {
     selectedEntries.clear();
+    selectedTag = "";
     state.selectedCategory = Number(node.dataset.category);
     const navigation = admin ? state.navigation : state.publicNavigation;
     state.selectedSubcategory = subcategorySelections.has(state.selectedCategory)
@@ -761,10 +775,16 @@ function bindNavigationEvents(admin: boolean) {
   }));
   app.querySelectorAll<HTMLButtonElement>("[data-subcategory], [data-subcategory-filter]").forEach((node) => node.addEventListener("click", () => {
     selectedEntries.clear();
+    selectedTag = "";
     state.selectedSubcategory = node.dataset.subcategory ?? null;
     if (admin) renderAdminView();
     else renderPublicView();
   }));
+  app.querySelector<HTMLSelectElement>("#entry-tag-filter")?.addEventListener("change", (event) => {
+    selectedTag = (event.currentTarget as HTMLSelectElement).value;
+    selectedEntries.clear();
+    renderAdminView();
+  });
   if (admin && state.isManaging) bindDragSorting();
   if (admin && state.selectedCategory !== null) {
     const categoryId = state.selectedCategory;
@@ -794,7 +814,7 @@ type DraggedItem = { kind: "category" | "subcategory" | "entry"; id: number; cat
 
 function moveButtons(kind: "category" | "entry", id: number): string {
   const items = kind === "category" ? state.navigation?.categories ?? []
-    : state.navigation?.entries.filter((entry) => entry.categoryId === state.selectedCategory && matchesSubcategory(entry, state.selectedSubcategory)) ?? [];
+    : visibleEntries();
   const index = items.findIndex((item) => item.id === id);
   const title = kind === "category" ? "分类" : "站点";
   return actionButton(kind === "entry" ? "前移" : `${title}前移`, `move-${kind}`, id, `data-direction="previous" aria-label="前移${title}" ${index <= 0 ? "disabled" : ""}`)
@@ -915,6 +935,11 @@ function bindDragSorting() {
 
   const bindContainer = (selector: string, kind: DraggedItem["kind"]) => {
     app.querySelectorAll<HTMLElement>(selector).forEach((container) => {
+      container.addEventListener("dragenter", (event) => {
+        if (!dragged || dragged.kind !== kind) return;
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+      });
       container.addEventListener("dragover", (event) => {
         if (!dragged || dragged.kind !== kind) return;
         event.preventDefault();
@@ -928,7 +953,7 @@ function bindDragSorting() {
         if (scrollPointer?.container === container && !(event.relatedTarget instanceof Node && container.contains(event.relatedTarget))) stopDragScrolling();
       });
       container.addEventListener("drop", (event) => {
-        if (!dragged || dragged.kind !== kind || event.target !== event.currentTarget) return;
+        if (!dragged || dragged.kind !== kind) return;
         event.preventDefault();
         void saveDraggedOrder(dragged);
       });
@@ -957,11 +982,11 @@ function bindDragSorting() {
     });
     node.addEventListener("dragend", () => {
       stopDragScrolling();
-      const cancelledSubcategory = dragged?.kind === "subcategory" && !mutationPending;
+      const cancelled = !!dragged && !mutationPending;
       dragImage.remove();
       dragged = null;
       clearDragState();
-      if (cancelledSubcategory) renderAdminView();
+      if (cancelled) renderAdminView();
     });
     node.addEventListener("dragover", (event) => {
       if (!dragged || dragged.element === node || dragged.kind !== node.dataset.dragKind || (dragged.kind === "entry" && dragged.categoryId !== Number(node.dataset.dragCategoryId))) return;
@@ -971,12 +996,6 @@ function bindDragSorting() {
       if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
     });
     node.addEventListener("dragleave", () => node.classList.remove("is-drag-target"));
-    node.addEventListener("drop", (event) => {
-      const current = dragged;
-      if (!current || current.kind !== node.dataset.dragKind || (current.kind === "entry" && current.categoryId !== Number(node.dataset.dragCategoryId))) return;
-      event.preventDefault();
-      void saveDraggedOrder(current);
-    });
   });
 }
 
@@ -1011,6 +1030,11 @@ async function saveDraggedOrder(dragged: DraggedItem) {
 
 function formValue(form: HTMLFormElement): Record<string, unknown> {
   const result: Record<string, unknown> = Object.fromEntries(new FormData(form));
+  if (typeof result.tags === "string") {
+    const tags = parseTagInput(result.tags);
+    if (!tags) throw new Error("标签最多 10 个，每个最多 24 个字符，请用逗号分隔。");
+    result.tags = tags;
+  }
   for (const key of ["subcategory", "note", "privateNote", "reminderIntervalDays"]) if (result[key] === "") result[key] = null;
   return result;
 }
@@ -1185,7 +1209,7 @@ function batchForm(): string {
 }
 
 function visibleEntries(): Entry[] {
-  return state.navigation?.entries.filter((entry) => entry.categoryId === state.selectedCategory && matchesSubcategory(entry, state.selectedSubcategory)) ?? [];
+  return state.navigation?.entries.filter((entry) => entry.categoryId === state.selectedCategory && matchesSubcategory(entry, state.selectedSubcategory) && matchesEntryTag(entry.tags, selectedTag)) ?? [];
 }
 
 function allVisibleSelected(): boolean {

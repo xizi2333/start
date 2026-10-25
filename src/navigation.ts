@@ -32,7 +32,7 @@ export function visibleNavigation(navigation: NavigationPayload, admin: boolean)
     && entry.visibility === "public" && !!entry.subcategory?.trim());
   return {
     categories,
-    entries,
+    entries: entries.map(({ tags: _tags, ...entry }) => entry),
     subcategories: navigation.subcategories.filter((subcategory) => categoryIds.has(subcategory.categoryId)
       && entries.some((entry) => entry.categoryId === subcategory.categoryId && entry.subcategory === subcategory.name)),
   };

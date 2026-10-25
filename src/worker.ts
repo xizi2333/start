@@ -9,6 +9,7 @@ import { navigationRevision, receiveTransfer } from "./bookmark-storage";
 import { imageAdmin, imagePage, imageShare, type ImageBucket } from "./image-library";
 import { cacheEntryIcon, siteIconAdmin, siteIconFile } from "./site-icons";
 import type { Category, Entry, EntryChanges, NavigationPayload, Reminder, ReminderMode, Subcategory, SubscriptionListPayload, Visibility } from "./shared";
+import { normalizeTags, storedTags } from "./tags";
 
 export interface Env extends AuthConfig {
   IMAGES_BUCKET?: ImageBucket;
@@ -54,6 +55,7 @@ function entryFromRow(row: DbRow): Entry {
     title: String(row.title), url: String(row.url), icon: String(row.icon),
     note: row.note === null || row.note === undefined ? null : String(row.note),
     ...privateNote,
+    ...(row.tags === undefined ? {} : { tags: storedTags(row.tags) }),
     visibility: row.visibility as Visibility, sortOrder: Number(row.sort_order),
     reminderIntervalDays: numberValue(row.reminder_interval_days),
     reminderMode: row.reminder_mode === "elapsed" ? "elapsed" : "calendar",
@@ -140,7 +142,7 @@ export async function allNavigation(env: Env, onlyPublic: boolean): Promise<Navi
     : "SELECT id, name, sort_order, visibility FROM categories ORDER BY sort_order, id";
   const entrySql = onlyPublic
     ? "SELECT e.id, e.category_id, e.subcategory, e.title, e.url, e.icon, e.note, e.visibility, e.sort_order, e.reminder_interval_days, e.reminder_mode, e.next_reminder_at, e.last_checked_at FROM entries e JOIN categories c ON c.id = e.category_id WHERE e.visibility = 'public' AND c.visibility = 'public' AND e.subcategory IS NOT NULL AND TRIM(e.subcategory) <> '' ORDER BY e.category_id, e.sort_order, e.id"
-    : "SELECT id, category_id, subcategory, title, url, icon, note, private_note, visibility, sort_order, reminder_interval_days, reminder_mode, next_reminder_at, last_checked_at FROM entries ORDER BY category_id, sort_order, id";
+    : "SELECT id, category_id, subcategory, title, url, icon, note, private_note, tags, visibility, sort_order, reminder_interval_days, reminder_mode, next_reminder_at, last_checked_at FROM entries ORDER BY category_id, sort_order, id";
   const subcategorySql = onlyPublic
     ? "SELECT s.id, s.category_id, s.name, s.sort_order FROM subcategories s JOIN categories c ON c.id = s.category_id JOIN entries e ON e.category_id = s.category_id AND e.subcategory = s.name WHERE c.visibility = 'public' AND e.visibility = 'public' GROUP BY s.id, s.category_id, s.name, s.sort_order ORDER BY s.category_id, s.sort_order, s.id"
     : "SELECT id, category_id, name, sort_order FROM subcategories ORDER BY category_id, sort_order, id";
@@ -173,9 +175,11 @@ function entryValues(payload: Record<string, unknown>) {
   const note = payload.note === null || payload.note === "" ? null : text(payload.note, 500);
   const privateNote = payload.privateNote === null || payload.privateNote === "" ? null : text(payload.privateNote, 500);
   const subcategory = payload.subcategory === null || payload.subcategory === "" ? null : text(payload.subcategory, 80);
+  const tags = payload.tags === undefined ? undefined : normalizeTags(payload.tags);
+  if (tags === null) return null;
   const state = visibility(payload.visibility); const interval = integer(payload.reminderIntervalDays, 1, 3660, true); const mode = reminderMode(payload.reminderMode ?? "calendar");
   if (!categoryId || !title || !url || icon === null || !state || interval === undefined || !mode || (payload.note && !note) || (payload.privateNote && !privateNote) || (payload.subcategory && !subcategory)) return null;
-  return { categoryId, title, url, icon, note, privateNote, subcategory, state, interval, mode };
+  return { categoryId, title, url, icon, note, privateNote, tags, subcategory, state, interval, mode };
 }
 
 async function ensureSubcategory(env: Env, categoryId: number, name: string | null, now: number) {
@@ -229,13 +233,13 @@ async function saveEntry(env: Env, payload: Record<string, unknown>, id?: number
   const next = value.interval ? now : null;
   await ensureSubcategory(env, value.categoryId, value.subcategory, now);
   if (id) {
-    await env.DB.prepare("UPDATE entries SET sort_order = CASE WHEN category_id <> ? OR subcategory IS NOT ? THEN (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM entries WHERE category_id = ?) ELSE sort_order END, category_id = ?, subcategory = ?, title = ?, url = ?, icon = ?, note = ?, private_note = ?, visibility = ?, reminder_interval_days = ?, reminder_mode = ?, next_reminder_at = CASE WHEN reminder_interval_days IS ? AND reminder_mode IS ? THEN next_reminder_at ELSE ? END, updated_at = ? WHERE id = ?")
-      .bind(value.categoryId, value.subcategory, value.categoryId, value.categoryId, value.subcategory, value.title, value.url, value.icon, value.note, value.privateNote, value.state, value.interval, value.mode, value.interval, value.mode, next, now, id).run();
+    await env.DB.prepare("UPDATE entries SET sort_order = CASE WHEN category_id <> ? OR subcategory IS NOT ? THEN (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM entries WHERE category_id = ?) ELSE sort_order END, category_id = ?, subcategory = ?, title = ?, url = ?, icon = ?, note = ?, private_note = ?, tags = COALESCE(?, tags), visibility = ?, reminder_interval_days = ?, reminder_mode = ?, next_reminder_at = CASE WHEN reminder_interval_days IS ? AND reminder_mode IS ? THEN next_reminder_at ELSE ? END, updated_at = ? WHERE id = ?")
+      .bind(value.categoryId, value.subcategory, value.categoryId, value.categoryId, value.subcategory, value.title, value.url, value.icon, value.note, value.privateNote, value.tags === undefined ? null : JSON.stringify(value.tags), value.state, value.interval, value.mode, value.interval, value.mode, next, now, id).run();
     return json({ ok: true, ...await savedEntryChanges(env, [id]) });
   }
   const max = await env.DB.prepare("SELECT COALESCE(MAX(sort_order), 0) AS max FROM entries WHERE category_id = ?").bind(value.categoryId).first<DbRow>();
-  const result = await env.DB.prepare("INSERT INTO entries (category_id, subcategory, title, url, icon, note, private_note, visibility, sort_order, reminder_interval_days, reminder_mode, next_reminder_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .bind(value.categoryId, value.subcategory, value.title, value.url, value.icon, value.note, value.privateNote, value.state, Number(max?.max ?? 0) + 1, value.interval, value.mode, next, now, now).run();
+  const result = await env.DB.prepare("INSERT INTO entries (category_id, subcategory, title, url, icon, note, private_note, tags, visibility, sort_order, reminder_interval_days, reminder_mode, next_reminder_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(value.categoryId, value.subcategory, value.title, value.url, value.icon, value.note, value.privateNote, JSON.stringify(value.tags ?? []), value.state, Number(max?.max ?? 0) + 1, value.interval, value.mode, next, now, now).run();
   const entryId = Number(result.meta.last_row_id);
   const changes = await savedEntryChanges(env, [entryId]);
   if (!value.icon && env.IMAGES_BUCKET && ctx?.waitUntil) {

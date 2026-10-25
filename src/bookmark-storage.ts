@@ -25,7 +25,7 @@ export function transferGuard(db: D1Database, current: NavigationPayload): D1Pre
   const tables = [
     { table: "categories", rows: current.categories, columns: { id: "id", name: "name", sort_order: "sortOrder", visibility: "visibility" } },
     { table: "subcategories", rows: current.subcategories, columns: { id: "id", category_id: "categoryId", name: "name", sort_order: "sortOrder" } },
-    { table: "entries", rows: current.entries, columns: { id: "id", category_id: "categoryId", subcategory: "subcategory", title: "title", url: "url", icon: "icon", note: "note", private_note: "privateNote", visibility: "visibility", sort_order: "sortOrder", reminder_interval_days: "reminderIntervalDays", reminder_mode: "reminderMode", next_reminder_at: "nextReminderAt", last_checked_at: "lastCheckedAt" } },
+    { table: "entries", rows: current.entries.map((entry) => ({ ...entry, tagsJson: JSON.stringify(entry.tags ?? []) })), columns: { id: "id", category_id: "categoryId", subcategory: "subcategory", title: "title", url: "url", icon: "icon", note: "note", private_note: "privateNote", tags: "tagsJson", visibility: "visibility", sort_order: "sortOrder", reminder_interval_days: "reminderIntervalDays", reminder_mode: "reminderMode", next_reminder_at: "nextReminderAt", last_checked_at: "lastCheckedAt" } },
   ];
   return tables.flatMap(({ table, rows, columns }) => {
     const count = db.prepare(`SELECT CASE WHEN (SELECT COUNT(*) FROM ${table}) = ? THEN 1 ELSE json('navigation changed') END`).bind(rows.length);
@@ -43,8 +43,8 @@ export function transferStatements(db: D1Database, data: NavigationPayload, repl
   };
   insert("categories", ["id", "name", "sort_order", "visibility"], ["id", "name", "sortOrder", "visibility"], data.categories);
   insert("subcategories", ["id", "category_id", "name", "sort_order"], ["id", "categoryId", "name", "sortOrder"], data.subcategories);
-  insert("entries", ["id", "category_id", "subcategory", "title", "url", "icon", "note", "private_note", "visibility", "sort_order", "reminder_interval_days", "reminder_mode", "next_reminder_at", "last_checked_at"],
-    ["id", "categoryId", "subcategory", "title", "url", "icon", "note", "privateNote", "visibility", "sortOrder", "reminderIntervalDays", "reminderMode", "nextReminderAt", "lastCheckedAt"], data.entries);
+  insert("entries", ["id", "category_id", "subcategory", "title", "url", "icon", "note", "private_note", "visibility", "sort_order", "reminder_interval_days", "reminder_mode", "next_reminder_at", "last_checked_at", "tags"],
+    ["id", "categoryId", "subcategory", "title", "url", "icon", "note", "privateNote", "visibility", "sortOrder", "reminderIntervalDays", "reminderMode", "nextReminderAt", "lastCheckedAt", "tagsJson"], data.entries.map((entry) => ({ ...entry, tagsJson: JSON.stringify(entry.tags ?? []) })));
   return statements;
 }
 

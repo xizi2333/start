@@ -51,7 +51,7 @@ describe.skipIf(!DatabaseSync)("导航恢复数据库事务", () => {
   });
   it("替换保留完整站点字段，数据库往返一致", async () => {
     const { db, sql, load } = database();
-    const nav: NavigationPayload = { ...data, subcategories: [{ id: 2, categoryId: 1, name: "sub", sortOrder: 3 }], entries: [{ id: 3, categoryId: 1, subcategory: "sub", title: "example", url: "https://example.com", icon: "🦉", note: "note", privateNote: "secret", visibility: "public", sortOrder: 5, reminderIntervalDays: 2, reminderMode: "elapsed", nextReminderAt: 1800000000000, lastCheckedAt: 1700000000000 }] };
+    const nav: NavigationPayload = { ...data, subcategories: [{ id: 2, categoryId: 1, name: "sub", sortOrder: 3 }], entries: [{ id: 3, categoryId: 1, subcategory: "sub", title: "example", url: "https://example.com", icon: "🦉", note: "note", privateNote: "secret", tags: ["Docker", "IPv6"], visibility: "public", sortOrder: 5, reminderIntervalDays: 2, reminderMode: "elapsed", nextReminderAt: 1800000000000, lastCheckedAt: 1700000000000 }] };
     await db.batch(transferStatements(db, nav, true));
     expect(await load()).toEqual(nav); sql.close();
   });
@@ -65,7 +65,7 @@ describe.skipIf(!DatabaseSync)("导航恢复数据库事务", () => {
   it("大批量中文数据拆分参数，仍在同一事务中完整写入", async () => {
     const { db, sql, load } = database();
     const nav: NavigationPayload = { ...data, entries: Array.from({ length: 700 }, (_, index) => ({
-      id: index + 1, categoryId: 1, subcategory: null, title: `站点 ${index}`, url: `https://example.com/${index}`, icon: "", note: "中".repeat(500), privateNote: "文".repeat(500), visibility: "private", sortOrder: index,
+      id: index + 1, categoryId: 1, subcategory: null, title: `站点 ${index}`, url: `https://example.com/${index}`, icon: "", note: "中".repeat(500), privateNote: "文".repeat(500), tags: [], visibility: "private", sortOrder: index,
       reminderIntervalDays: null, reminderMode: "calendar", nextReminderAt: null, lastCheckedAt: null,
     })) };
     const statements = transferStatements(db, nav, true);

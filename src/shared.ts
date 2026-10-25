@@ -24,6 +24,7 @@ export interface Entry {
   icon: string;
   note: string | null;
   privateNote?: string | null;
+  tags?: string[];
   visibility: Visibility;
   sortOrder: number;
   reminderIntervalDays: number | null;

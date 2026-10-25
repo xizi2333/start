@@ -1,6 +1,7 @@
 import type { Category, Entry, NavigationPayload, Subcategory } from "./shared";
 import { normalizeNavigationUrl } from "./url-matching";
 import { visibleNavigation } from "./navigation";
+import { normalizeTags } from "./tags";
 
 export const TRANSFER_LIMIT = 5 * 1024 * 1024;
 export const backup = (navigation: NavigationPayload) => ({ format: "personal-navigation", version: 1, exportedAt: new Date().toISOString(), navigation });
@@ -28,8 +29,11 @@ export function validateBackup(value: unknown): NavigationPayload {
     const interval = e.reminderIntervalDays === null ? null : num(e.reminderIntervalDays, 1);
     if (interval !== null && interval > 3660) fail();
     if (e.reminderMode !== "calendar" && e.reminderMode !== "elapsed") fail();
+    const tags = e.tags === undefined ? undefined : normalizeTags(e.tags);
+    if (tags === null) fail();
     return { id: num(e.id, 1), categoryId: num(e.categoryId, 1), subcategory: nullableText(e.subcategory, 80), title: str(e.title, 120), url,
       icon: str(e.icon, 2000, true), note: nullableText(e.note, 500), privateNote: nullableText(e.privateNote ?? null, 500),
+      ...(tags ? { tags } : {}),
       visibility: visibility(e.visibility), sortOrder: num(e.sortOrder), reminderIntervalDays: interval, reminderMode: e.reminderMode as Entry["reminderMode"],
       nextReminderAt: e.nextReminderAt === null ? null : num(e.nextReminderAt), lastCheckedAt: e.lastCheckedAt === null ? null : num(e.lastCheckedAt) };
   });

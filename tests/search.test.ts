@@ -30,4 +30,11 @@ describe("站内拼音搜索", () => {
     expect(searchNavigation(navigation, false, "bili").map(({ entry }) => entry.id)).toEqual([1]);
     expect(searchNavigation(navigation, true, "bili").map(({ entry }) => entry.id)).toEqual([1, 5, 6, 7]);
   });
+  it("仅管理员可搜索标签及其拼音，公开搜索不受私密标签影响", () => {
+    const data = { ...navigation, entries: [{ ...navigation.entries[0], tags: ["Docker", "每日续期"] }] };
+    for (const query of ["docker", "meirixuqi", "mrxq"]) {
+      expect(searchNavigation(data, true, query).map(({ entry }) => entry.id)).toEqual([1]);
+      expect(searchNavigation(data, false, query)).toEqual([]);
+    }
+  });
 });

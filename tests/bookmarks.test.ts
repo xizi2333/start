@@ -14,6 +14,14 @@ describe("导航备份与书签", () => {
     const data = fixture(); data.categories.push({ id: 2, name: "空分类", sortOrder: 5, visibility: "private" });
     expect(validateBackup(JSON.parse(JSON.stringify(backup(data))))).toEqual(data);
   });
+  it("JSON 保留私密标签，旧版无标签备份仍可读，HTML 不输出标签", () => {
+    const data = fixture(); data.entries[0].tags = ["仅自己知道", "Docker"];
+    expect(validateBackup(backup(data))).toEqual(data);
+    expect(validateBackup(backup(fixture())).entries[0]).not.toHaveProperty("tags");
+    for (const includePrivate of [true, false]) expect(exportHtml(data, includePrivate)).not.toContain("仅自己知道");
+    data.entries[0].tags = Array.from({ length: 11 }, (_, i) => `标签${i}`);
+    expect(() => validateBackup(backup(data))).toThrow();
+  });
   it("拒绝错误版本、非法 URL、重复 ID 和悬空分类关系", () => {
     expect(() => validateBackup({ ...backup(fixture()), version: 2 })).toThrow();
     for (const mutate of [

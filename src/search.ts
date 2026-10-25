@@ -20,6 +20,6 @@ export function searchNavigation(navigation: NavigationPayload, admin: boolean, 
     || (!!pinyinMatch && /[a-z]/i.test(normalized) && /\p{Script=Han}/u.test(value)
       && pinyinMatch(value.toLocaleLowerCase(), normalized, { continuous: true, v: true }) !== null);
   return visible.entries.filter((entry) => categories.has(entry.categoryId)
-    && [entry.title, entry.url, entry.note ?? "", categories.get(entry.categoryId)!, entry.subcategory ?? ""].some(matches))
+    && [entry.title, entry.url, entry.note ?? "", categories.get(entry.categoryId)!, entry.subcategory ?? "", ...(admin ? entry.tags ?? [] : [])].some(matches))
     .map((entry) => ({ entry, categoryName: categories.get(entry.categoryId)! }));
 }
