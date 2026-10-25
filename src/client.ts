@@ -191,7 +191,7 @@ function navigationShell(content: string, admin = false): string {
        <button class="header-link" type="button" data-action="open-transfer">导入与备份</button>
        <button class="header-link" type="button" data-action="logout">退出</button>`
     : `<a href="/#visitor-feedback" class="header-link header-feedback" data-open-feedback>留言建议</a>`;
-  const preferences = `<div class="appearance-controls">${themeToggleMarkup()}${admin ? "" : layoutToggleMarkup()}</div>`;
+  const preferences = `<div class="appearance-controls">${themeToggleMarkup()}${layoutToggleMarkup()}</div>`;
   return `<header class="site-header"><a class="brand" href="/" aria-label="返回导航首页"><span class="brand-mark" aria-hidden="true">◆</span><span>个人导航</span></a><nav aria-label="页面操作">${preferences}${adminTools}</nav></header>${content}`;
 }
 
@@ -220,6 +220,7 @@ function reminderIcon(entry: Entry): string {
 }
 
 function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string {
+  const adminMeta = showPrivateNote ? `<span class="card-admin-meta"><span>${escape(state.navigation?.categories.find((category) => category.id === entry.categoryId)?.name)} / ${escape(entry.subcategory ?? "未分组")}</span><span>${entry.nextReminderAt === null ? "未设置签到提醒" : escape(checkInTiming(entry.nextReminderAt, Date.now(), entry.reminderMode))}</span></span>` : "";
   const meta = entry.note;
   const privateNote = showPrivateNote ? entry.privateNote : null;
   const notes = meta && privateNote
@@ -237,7 +238,7 @@ function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string
   return `<article class="nav-card ${managing ? "is-managing is-draggable" : ""}"${managing ? ` draggable="true" data-drag-kind="entry" data-drag-id="${entry.id}" data-drag-category-id="${entry.categoryId}"` : ""}>
     <a class="nav-card-link" href="${escape(entry.url)}" target="_blank" rel="noopener noreferrer" draggable="false">
       ${cardIcon(entry)}
-      <span class="card-content"><strong class="card-title">${escape(entry.title)}</strong>${notes}</span>
+      <span class="card-content"><strong class="card-title">${escape(entry.title)}</strong>${notes}${adminMeta}</span>
     </a>
     ${controls}
   </article>`;
@@ -323,7 +324,7 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
     : "";
 
   const content = admin || navigation.categories.length
-    ? `<section class="content-section" aria-label="${admin ? "管理员导航" : "公开导航"}">
+    ? `<section class="content-section ${admin ? "admin-navigation" : ""}" aria-label="${admin ? "管理员导航" : "公开导航"}">
       ${categoryTabs}
       <div id="category-panel" ${category ? `role="tabpanel" aria-labelledby="category-${category.id}"` : 'aria-label="导航内容"'}>
       ${subcategoryTabs}
