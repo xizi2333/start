@@ -67,6 +67,8 @@ let fallbackIcons = new Map<number, string>();
 let fallbackSource: Entry[] | undefined;
 const selectedEntries = new Set<number>();
 const subcategorySelections = new Map<number, SubcategoryFilter>();
+const subcategoryScrollPositions = new Map<number, number>();
+let stopDragScrolling = () => {};
 let mutationPending = false;
 let reminderLoadError = "";
 let reminderLoading = false;
@@ -596,6 +598,7 @@ async function renderPublic() {
 }
 
 function renderAdminView() {
+  stopDragScrolling();
   releaseEntryPreview();
   if (!state.navigation) {
     void renderAdmin();
@@ -607,6 +610,8 @@ function renderAdminView() {
     modalReturnFocus = trigger?.dataset.action ? { action: trigger.dataset.action, id: trigger.dataset.id } : null;
   }
   app.innerHTML = navigationPage(state.navigation, true);
+  const subcategoryTabs = app.querySelector<HTMLElement>(".subcategory-tabs");
+  if (subcategoryTabs && state.selectedCategory !== null) subcategoryTabs.scrollLeft = subcategoryScrollPositions.get(state.selectedCategory) ?? 0;
   bindNavigationEvents(true);
   bindAdminEvents();
   renderedModal = state.modal;
@@ -760,6 +765,12 @@ function bindNavigationEvents(admin: boolean) {
     else renderPublicView();
   }));
   if (admin && state.isManaging) bindDragSorting();
+  if (admin && state.selectedCategory !== null) {
+    const categoryId = state.selectedCategory;
+    app.querySelector(".subcategory-tabs")?.addEventListener("scroll", (event) => {
+      subcategoryScrollPositions.set(categoryId, (event.currentTarget as HTMLElement).scrollLeft);
+    });
+  }
   const backdrop = app.querySelector<HTMLDivElement>(".modal-backdrop");
   if (backdrop) {
     let startedOnBackdrop = false;
@@ -871,6 +882,30 @@ function orderedIdsFromDom(dragged: DraggedItem): number[] {
 
 function bindDragSorting() {
   let dragged: DraggedItem | null = null;
+  let scrollFrame = 0;
+  let scrollPointer: { container: HTMLElement; x: number; y: number } | null = null;
+  stopDragScrolling = () => {
+    cancelAnimationFrame(scrollFrame);
+    scrollFrame = 0;
+    scrollPointer = null;
+  };
+  const scrollAtEdge = () => {
+    scrollFrame = 0;
+    if (!dragged || mutationPending || !scrollPointer?.container.isConnected) return;
+    const { container, x, y } = scrollPointer;
+    const rect = container.getBoundingClientRect();
+    const edge = Math.min(48, rect.width / 4);
+    const speed = x < rect.left + edge ? -Math.ceil(12 * Math.min(1, (rect.left + edge - x) / edge))
+      : x > rect.right - edge ? Math.ceil(12 * Math.min(1, (x - rect.right + edge) / edge)) : 0;
+    if (!speed || y < rect.top || y > rect.bottom || x < rect.left || x > rect.right) return;
+    const previous = container.scrollLeft;
+    container.scrollLeft += speed;
+    if (previous === container.scrollLeft) return;
+    if (dragged.categoryId !== undefined) subcategoryScrollPositions.set(dragged.categoryId, container.scrollLeft);
+    const target = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-drag-kind="subcategory"]');
+    if (target?.parentElement === container) moveDuringDrag(dragged, target, { clientX: x, clientY: y } as DragEvent);
+    scrollFrame = requestAnimationFrame(scrollAtEdge);
+  };
   const clearDragState = () => app.querySelectorAll<HTMLElement>(".is-dragging, .is-drag-target").forEach((node) => node.classList.remove("is-dragging", "is-drag-target"));
   const dragImage = new Image();
   dragImage.src = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
@@ -882,7 +917,14 @@ function bindDragSorting() {
       container.addEventListener("dragover", (event) => {
         if (!dragged || dragged.kind !== kind) return;
         event.preventDefault();
+        if (kind === "subcategory") {
+          scrollPointer = { container, x: event.clientX, y: event.clientY };
+          if (!scrollFrame) scrollFrame = requestAnimationFrame(scrollAtEdge);
+        }
         if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+      });
+      container.addEventListener("dragleave", (event) => {
+        if (scrollPointer?.container === container && !(event.relatedTarget instanceof Node && container.contains(event.relatedTarget))) stopDragScrolling();
       });
       container.addEventListener("drop", (event) => {
         if (!dragged || dragged.kind !== kind || event.target !== event.currentTarget) return;
@@ -913,6 +955,7 @@ function bindDragSorting() {
       }
     });
     node.addEventListener("dragend", () => {
+      stopDragScrolling();
       const cancelledSubcategory = dragged?.kind === "subcategory" && !mutationPending;
       dragImage.remove();
       dragged = null;
@@ -937,6 +980,8 @@ function bindDragSorting() {
 }
 
 async function saveDraggedOrder(dragged: DraggedItem) {
+  stopDragScrolling();
+  if (dragged.kind === "subcategory" && dragged.categoryId !== undefined) subcategoryScrollPositions.set(dragged.categoryId, dragged.element.parentElement?.scrollLeft ?? 0);
   const navigation = state.navigation;
   if (!navigation) return;
   const previous = dragged.kind === "category"
