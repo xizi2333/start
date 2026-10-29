@@ -123,19 +123,16 @@ input:focus, select:focus, textarea:focus { border-color: #3b82f6; box-shadow: 0
 .nav-card-link * { -webkit-user-drag: none; }
 .card-icon { display: grid; width: 58px; height: 58px; flex: 0 0 auto; place-items: center; overflow: hidden; border-radius: 18px; background: linear-gradient(135deg, #edf5ff, #f6edff); font-size: 30px; }
 .card-icon img { width: 38px; height: 38px; object-fit: contain; }
-.card-content { width: 100%; display: grid; grid-template-rows: 21px 18px; align-items: center; gap: 5px; min-width: 0; }
+.card-content { width: 100%; display: grid; grid-template-rows: 21px auto; align-items: center; gap: 5px; min-width: 0; }
 .card-title { display: block; min-width: 0; overflow: hidden; color: #24334c; font-size: 15px; letter-spacing: -.015em; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .card-note-row { min-width: 0; min-height: 18px; display: flex; align-items: center; justify-content: center; gap: 10px; }
-.card-note-row.is-split { width: min(100%, 188px); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); justify-self: center; }
-.card-note, .card-private-note { min-width: 0; overflow: hidden; font-size: 12px; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
-.card-note { color: #728198; }
+.card-private-note { min-width: 0; overflow: hidden; font-size: 12px; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
 .card-private-note { color: #805d9e; }
-.card-note-row.is-split .card-note { text-align: left; }
-.card-note-row.is-split .card-private-note { text-align: right; }
-.card-note.muted { color: #a1adbd; }
-.card-tags { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.card-tags { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .entry-tag { max-width: 100%; overflow-wrap: anywhere; padding: 2px 7px; border: 1px solid #ccdcef; border-radius: 7px; color: #396ebf; background: #eef5ff; font-size: 11px; line-height: 1.5; }
 .tag-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 14px; }
+.tag-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.tag-label .form-hint { margin: 0; font-weight: 400; }
 .tag-filter-row label { font-size: 12px; }
 .tag-filter-row select { width: auto; max-width: 100%; min-height: 36px; padding: 6px 30px 6px 10px; font-size: 12px; }
 .tag-filter-row > span { color: #728198; font-size: 12px; }
@@ -183,7 +180,6 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 .theme-toggle:hover, .layout-toggle:hover, .header-feedback:hover { background: #eaf2ff; }
 .theme-toggle:focus-visible, .layout-toggle:focus-visible, .header-feedback:focus-visible { outline: 2px solid #3269d5; outline-offset: 3px; }
 :root[data-theme="dark"] :is(.theme-toggle, .layout-toggle, .header-feedback) { color: var(--accent); background: var(--raised); border-color: var(--border); }
-.form-notes textarea { min-height: 72px; }
 .icon-picker { position: relative; display: grid; grid-template-columns: repeat(4, 46px); gap: 8px; align-items: center; }
 .icon-picker-preview { width: 46px; min-height: 46px; display: flex; align-items: center; justify-content: center; overflow: hidden; border: 1px solid #cbd7e9; border-radius: 12px; background: #fbfcff; }
 .icon-picker-preview img { width: 29px; height: 29px; object-fit: contain; }
@@ -271,7 +267,6 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
   .card-icon { width: 50px; height: 50px; border-radius: 15px; font-size: 26px; }
   .card-icon img { width: 32px; height: 32px; }
   .card-title { font-size: 14px; }
-  .card-note { font-size: 11px; }
   .manage-toolbar { align-items: flex-start; flex-direction: column; }
   .toolbar-actions { justify-content: flex-start; }
   .auth-card { transform: translateY(-28px); }
@@ -327,7 +322,7 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 :root[data-layout="compact"] .card-icon { width: 38px; height: 38px; border-radius: 10px; font-size: 21px; flex-shrink: 0; }
 :root[data-layout="compact"] .card-icon img { width: 26px; height: 26px; }
 :root[data-layout="compact"] .card-note-row { justify-content: flex-start; }
-:root[data-layout="compact"] .card-note-row.is-split { width: 100%; justify-self: stretch; }
+:root[data-layout="compact"] .card-tags { justify-content: flex-start; }
 :root[data-layout="compact"] .card-controls { padding: 6px 10px; }
 :root[data-layout="compact"] .search-area { margin-top: 28px; margin-bottom: 26px; }
 
@@ -348,7 +343,7 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 :root[data-theme="dark"] :is(input, textarea)::placeholder { color: #9baac0; }
 :root[data-theme="dark"] .search-form input { background: transparent; border-color: transparent; }
 :root[data-theme="dark"] :is(.brand, .card-title, .internal-search-heading h2, .internal-search-result-title, .modal-heading h2, .emoji-picker-heading h2, .auth-card h1, .empty-state h1, .empty-state h2, .manage-toolbar strong, .subscription-item-heading strong, .reminder-item strong, .reminder-hub-copy strong, .subscription-empty h3, .reminder-empty h3) { color: var(--text); }
-:root[data-theme="dark"] :is(label, .header-link, .header-reminder, .engine-tab, .subcategory-tab, .card-note, .internal-search-result-meta, .internal-search-heading span, .internal-search-empty, .form-hint, .reminder-settings-copy, .subscription-toolbar p, .subscription-item-main p, .reminder-item p, .reminder-hub-copy p, .manage-toolbar p, .empty-state, .emoji-picker-pagination, .subscription-empty, .reminder-empty) { color: var(--muted); }
+:root[data-theme="dark"] :is(label, .header-link, .header-reminder, .engine-tab, .subcategory-tab, .internal-search-result-meta, .internal-search-heading span, .internal-search-empty, .form-hint, .reminder-settings-copy, .subscription-toolbar p, .subscription-item-main p, .reminder-item p, .reminder-hub-copy p, .manage-toolbar p, .empty-state, .emoji-picker-pagination, .subscription-empty, .reminder-empty) { color: var(--muted); }
 :root[data-theme="dark"] .card-private-note { color: #cfb6f7; }
 :root[data-theme="dark"] :is(.card-icon, .reminder-icon, .icon-picker-preview, .icon-picker-button, .reminder-help, .emoji-picker-grid button, .subscription-empty span, .reminder-empty span) { color: var(--accent); background: var(--raised); border-color: var(--border); }
 :root[data-theme="dark"] :is(.card-controls, .manage-toolbar, .internal-search-result, .reminder-item, .reminder-hub-item, .subscription-item) { background: var(--surface); border-color: var(--border); }

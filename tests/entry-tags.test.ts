@@ -48,7 +48,7 @@ async function setup() {
 }
 const payload = { categoryId: 1, subcategory: "开发", title: "示例", url: "https://example.com/", icon: "⭐", note: null, privateNote: null, visibility: "public", reminderIntervalDays: null };
 
-describe.skipIf(!DatabaseSync)("私密标签实际数据库与 API", () => {
+describe.skipIf(!DatabaseSync)("公开标签实际数据库与 API", () => {
   it("升级迁移保留已有站点及顺序，默认标签为空数组", () => {
     const sql = new DatabaseSync(":memory:");
     try {
@@ -71,16 +71,35 @@ describe.skipIf(!DatabaseSync)("私密标签实际数据库与 API", () => {
       expect(((await cleared.json()) as EntryChanges).entries[0].tags).toEqual([]);
     } finally { t.sql.close(); }
   });
-  it("标签不进入访客 API、公开本地快照或 HTML 导出，访客不能写标签", async () => {
+  it("公开站点标签进入访客 API 和快照，旧备注及私密备注不公开；访客不能写标签", async () => {
     const t = await setup();
     try {
-      await t.call("/api/admin/entries", "POST", { ...payload, tags: ["private-only-tag"] });
+      await t.call("/api/admin/entries", "POST", { ...payload, note: "旧公开备注", privateNote: "私密备注", tags: ["Docker"] });
+      await t.call("/api/admin/entries", "POST", { ...payload, visibility: "private", tags: ["不可见标签"] });
+      await t.call("/api/admin/entries", "POST", { ...payload, subcategory: null, tags: ["未分组标签"] });
       const publicData = await (await t.call("/api/public/navigation", "GET", undefined, false)).json() as any;
       expect(publicData.entries).toHaveLength(1);
-      expect(publicData.entries[0]).not.toHaveProperty("tags");
-      expect(JSON.stringify(publicData)).not.toContain("private-only-tag");
-      expect(visibleNavigation(await allNavigation(t.env, false), false).entries[0]).not.toHaveProperty("tags");
+      expect(publicData.entries[0].tags).toEqual(["Docker"]);
+      expect(publicData.entries[0].note).toBeNull();
+      expect(publicData.entries[0]).not.toHaveProperty("privateNote");
+      const snapshot = visibleNavigation(await allNavigation(t.env, false), false);
+      expect(snapshot.entries).toHaveLength(1);
+      expect(snapshot.entries[0].tags).toEqual(["Docker"]);
+      expect(snapshot.entries[0].note).toBeNull();
+      expect(snapshot.entries[0]).not.toHaveProperty("privateNote");
       expect((await t.call("/api/admin/entries/1", "PUT", { ...payload, tags: ["changed"] }, false)).status).toBe(401);
+    } finally { t.sql.close(); }
+  });
+  it("新表单不传公开备注时保留旧数据，JSON 恢复仍能保留旧备注", async () => {
+    const t = await setup();
+    try {
+      await t.call("/api/admin/entries", "POST", { ...payload, note: "历史数据", tags: ["Docker"] });
+      const { note: _note, ...withoutNote } = payload;
+      expect((await t.call("/api/admin/entries/1", "PUT", { ...withoutNote, tags: ["IPv6"] })).status).toBe(200);
+      const snapshot = await allNavigation(t.env, false);
+      expect(snapshot.entries[0].note).toBe("历史数据");
+      await t.db.batch(transferStatements(t.db, snapshot, true));
+      expect((await allNavigation(t.env, false)).entries[0].note).toBe("历史数据");
     } finally { t.sql.close(); }
   });
   it("非法标签不产生写入；批量移动保留原标签", async () => {
