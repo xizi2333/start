@@ -4,7 +4,7 @@ import { isOverdue } from "./reminders";
 import { emojiPool, assignFallbackIcons } from "./icons";
 import { isImageIcon, iconFromLink, providerIconSite } from "./icon-url";
 import { browserSourceIcon, requestSiteIcon, siteIconPreview } from "./site-icon-client";
-import { layoutToggleMarkup, themeToggleMarkup } from "./appearance";
+import { appearance, currentLayout, layoutToggleMarkup, setAppearance, themeToggleMarkup } from "./appearance";
 import { matchesEntryTag, parseTagInput } from "./tags";
 import { checkInTiming, renewalDate, subscriptionTiming } from "./reminder-display";
 import { matchingEntries } from "./url-matching";
@@ -222,7 +222,6 @@ function reminderIcon(entry: Entry): string {
 }
 
 function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string {
-  const adminMeta = showPrivateNote ? `<span class="card-admin-meta"><span>${escape(state.navigation?.categories.find((category) => category.id === entry.categoryId)?.name)} / ${escape(entry.subcategory ?? "未分组")}</span><span>${entry.nextReminderAt === null ? "未设置签到提醒" : escape(checkInTiming(entry.nextReminderAt, Date.now(), entry.reminderMode))}</span></span>` : "";
   const meta = entry.note;
   const privateNote = showPrivateNote ? entry.privateNote : null;
   const notes = meta && privateNote
@@ -240,7 +239,7 @@ function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string
   return `<article class="nav-card ${managing ? "is-managing is-draggable" : ""}"${managing ? ` draggable="true" data-drag-kind="entry" data-drag-id="${entry.id}" data-drag-category-id="${entry.categoryId}"` : ""}>
     <a class="nav-card-link" href="${escape(entry.url)}" target="_blank" rel="noopener noreferrer" draggable="false">
       ${cardIcon(entry)}
-      <span class="card-content"><strong class="card-title">${escape(entry.title)}</strong>${notes}${adminMeta}${showPrivateNote ? entryTags(entry) : ""}</span>
+      <span class="card-content"><strong class="card-title">${escape(entry.title)}</strong>${notes}${showPrivateNote ? entryTags(entry) : ""}</span>
     </a>
     ${controls}
   </article>`;
@@ -260,7 +259,7 @@ function internalSearchPanel(navigation: NavigationPayload, admin: boolean): str
       ${cardIcon(entry)}
       <span class="internal-search-result-body"><strong class="internal-search-result-title">${escape(entry.title)}</strong><span class="internal-search-result-meta">${escape(location)} · ${escape(entry.url)}</span>${admin ? entryTags(entry) : ""}</span>
       <span class="internal-search-result-arrow" aria-hidden="true">↗</span>
-    </a>${admin ? actionButton("编辑", "edit-entry", entry.id, `data-search-result-edit aria-label="编辑 ${escape(entry.title)}"`) : ""}</div>`;
+    </a>${admin && currentLayout() !== "compact" ? actionButton("编辑", "edit-entry", entry.id, `data-search-result-edit aria-label="编辑 ${escape(entry.title)}"`) : ""}</div>`;
   }).join("");
   return `<section class="internal-search-results" aria-live="polite" aria-label="站内搜索结果">
     <div class="internal-search-heading"><h2>站内搜索</h2><span>${results.length ? `找到 ${results.length} 个结果` : "没有找到匹配的导航站"}</span></div>
@@ -342,7 +341,7 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
       ${subcategoryTabs}
       ${tagFilter}
       ${admin ? categoryTools(category, activeSubcategory) : ""}
-      <div class="navigation-grid" id="subcategory-panel" ${category ? `role="tabpanel" aria-labelledby="${activeSubcategory ? `subcategory-${activeSubcategory.id}` : state.selectedSubcategory === null && ungroupedCount ? "subcategory-ungrouped" : `category-${category.id}`}"` : 'aria-label="导航站点"'}>${entries.length ? entries.map((entry) => card(entry, state.isManaging, admin)).join("") : admin ? empty : ""}</div>
+      <div class="navigation-grid" id="subcategory-panel" ${category ? `role="tabpanel" aria-labelledby="${activeSubcategory ? `subcategory-${activeSubcategory.id}` : state.selectedSubcategory === null && ungroupedCount ? "subcategory-ungrouped" : `category-${category.id}`}"` : 'aria-label="导航站点"'}>${entries.length ? entries.map((entry) => card(entry, state.isManaging, admin && currentLayout() !== "compact")).join("") : admin ? empty : ""}</div>
       </div>
     </section>`
     : "";
@@ -1512,6 +1511,7 @@ async function handleAdminAction(node: HTMLButtonElement) {
     return;
   }
   if (action === "toggle-manage") {
+    if (!state.isManaging && currentLayout() === "compact") setAppearance(appearance.theme, "cards");
     selectedEntries.clear();
     state.isManaging = !state.isManaging;
     state.modal = null;
@@ -1661,6 +1661,12 @@ async function handleAdminAction(node: HTMLButtonElement) {
     endMutation(node);
   }
 }
+
+document.addEventListener("navigation-layout-change", () => {
+  if (location.pathname !== "/admin" || !state.navigation) return;
+  if (currentLayout() === "compact") { state.isManaging = false; selectedEntries.clear(); }
+  renderAdminView();
+});
 
 function boot() {
   if (location.pathname === "/admin") void renderAdmin();

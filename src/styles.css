@@ -133,7 +133,6 @@ input:focus, select:focus, textarea:focus { border-color: #3b82f6; box-shadow: 0
 .card-note-row.is-split .card-note { text-align: left; }
 .card-note-row.is-split .card-private-note { text-align: right; }
 .card-note.muted { color: #a1adbd; }
-.card-admin-meta { display: none; }
 .card-tags { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .entry-tag { max-width: 100%; overflow-wrap: anywhere; padding: 2px 7px; border: 1px solid #ccdcef; border-radius: 7px; color: #396ebf; background: #eef5ff; font-size: 11px; line-height: 1.5; }
 .tag-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 14px; }
@@ -331,18 +330,6 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 :root[data-layout="compact"] .card-note-row.is-split { width: 100%; justify-self: stretch; }
 :root[data-layout="compact"] .card-controls { padding: 6px 10px; }
 :root[data-layout="compact"] .search-area { margin-top: 28px; margin-bottom: 26px; }
-:root[data-layout="compact"] .admin-navigation .navigation-grid { grid-template-columns: minmax(0, 1fr); }
-:root[data-layout="compact"] .admin-navigation .nav-card { display: flex; flex-direction: row; align-items: stretch; }
-:root[data-layout="compact"] .admin-navigation .nav-card-link { min-width: 0; flex: 1; min-height: 82px; padding: 10px 14px; }
-:root[data-layout="compact"] .admin-navigation .card-content { grid-template-rows: none; gap: 4px; }
-:root[data-layout="compact"] .admin-navigation .card-note-row.is-split { width: 100%; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-:root[data-layout="compact"] .admin-navigation .card-admin-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted, #728198); font-size: 11px; }
-:root[data-layout="compact"] .admin-navigation .card-controls { flex: 0 0 310px; align-content: center; border-top: 0; border-left: 1px solid var(--border, #e2eaf5); }
-:root[data-theme="dark"] .card-admin-meta { color: var(--muted); }
-@media (max-width: 700px) {
-  :root[data-layout="compact"] .admin-navigation .nav-card { flex-direction: column; }
-  :root[data-layout="compact"] .admin-navigation .card-controls { flex: auto; border-left: 0; border-top: 1px solid var(--border, #e2eaf5); }
-}
 
 :root[data-theme="dark"] {
   color-scheme: dark;

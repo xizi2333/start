@@ -11,7 +11,7 @@ export const appearance = {
   adminLayout: (stored("navigation-admin-layout") === "compact" ? "compact" : "cards") as LayoutPreference,
 };
 const isAdmin = () => /^\/admin(?:\/|$)/.test(location.pathname);
-const currentLayout = () => isAdmin() ? appearance.adminLayout : appearance.layout;
+export const currentLayout = () => isAdmin() ? appearance.adminLayout : appearance.layout;
 export function themeToggleMarkup() {
   const label = appearance.theme === "dark" ? "切换到浅色" : "切换到深色";
   return `<button type="button" class="theme-toggle" data-theme-toggle aria-label="${label}" title="${label}">${themeIcon()}</button>`;
@@ -42,6 +42,7 @@ function apply() {
 }
 
 export function setAppearance(theme: ThemePreference, layout: LayoutPreference) {
+  const layoutChanged = currentLayout() !== layout;
   appearance.theme = theme;
   if (isAdmin()) appearance.adminLayout = layout;
   else appearance.layout = layout;
@@ -55,6 +56,7 @@ export function setAppearance(theme: ThemePreference, layout: LayoutPreference) 
     const label = layout === "compact" ? "切换到卡片布局" : "切换到紧凑列表";
     button.setAttribute("aria-label", label); button.title = label; button.innerHTML = layoutIcon();
   });
+  if (layoutChanged) document.dispatchEvent(new CustomEvent("navigation-layout-change"));
 }
 
 // Delegation also covers the login page and does not re-render open forms.
