@@ -155,7 +155,7 @@ input:focus, select:focus, textarea:focus { border-color: #3b82f6; box-shadow: 0
 .auth-card { width: min(100%, 430px); display: grid; gap: 16px; padding: 32px; border: 1px solid #d7e2f0; border-radius: 20px; background: #fffffff0; box-shadow: 0 24px 50px #223c5b16; transform: translateY(-46px); }
 .auth-card h1 { position: relative; top: -5px; margin: 0; color: #22324b; font-size: 28px; letter-spacing: -.04em; }
 .auth-card p:not(.eyebrow) { margin: -4px 0 2px; color: #687892; font-size: 14px; line-height: 1.6; }
-label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 800; }
+label, .entry-icon-field { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 800; }
 .quiet-link { color: #5274a9; font-size: 13px; font-weight: 700; text-align: center; text-decoration: none; }
 .quiet-link:hover { color: #245fbd; text-decoration: underline; }
 
@@ -173,8 +173,13 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 .reminder-help { position: relative; width: 23px; min-height: 23px; display: grid; place-items: center; border: 1px solid #cbdcf1; border-radius: 50%; padding: 0; color: #416fae; background: #f4f8ff; font-size: 12px; font-weight: 800; line-height: 1; }
 .reminder-help::after { content: attr(data-tooltip); position: absolute; z-index: 4; top: calc(100% + 8px); right: 0; width: 220px; padding: 8px 10px; border-radius: 9px; color: #fff; background: #263b5c; box-shadow: 0 8px 18px #1829422b; font-size: 12px; font-weight: 600; line-height: 1.5; opacity: 0; pointer-events: none; text-align: left; transform: translateY(-3px); transition: opacity .16s ease, transform .16s ease; }
 .reminder-help:hover::after, .reminder-help:focus-visible::after { opacity: 1; transform: translateY(0); }
-.entry-primary-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-.entry-icon-field { display: grid; gap: 7px; font-size: 13px; font-weight: 600; }
+.entry-icon-row { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: start; gap: 12px; }
+.entry-icon-row select { min-width: 0; }
+.entry-tags-field { display: grid; gap: 7px; }
+.entry-tags-field > .form-hint { margin: 0; overflow-wrap: anywhere; }
+.entry-tags-clear { display: flex; align-items: center; font-weight: 400; }
+.entry-tags-clear input { width: 14px; min-height: 0; margin: 0; }
+#entry-form textarea { height: 46px; min-height: 46px; }
 .theme-toggle, .layout-toggle { display: grid; place-items: center; width: 38px; padding: 0; cursor: pointer; }
 .theme-toggle, .layout-toggle, .header-feedback { height: 38px; min-height: 38px; border: 1px solid #cbdcf1; border-radius: 11px; color: #396ebf; background: #f4f8ff; }
 .theme-toggle:hover, .layout-toggle:hover, .header-feedback:hover { background: #eaf2ff; }
@@ -286,6 +291,9 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
   .navigation-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .nav-card, .nav-card-link { min-height: 142px; }
   .form-two { grid-template-columns: 1fr; }
+  .entry-icon-field .icon-picker { grid-template-columns: repeat(4, 36px); gap: 6px; }
+  .entry-icon-field :is(.icon-picker-preview, .icon-picker-button) { width: 36px; padding-inline: 0; }
+  .entry-icon-row select { padding-inline: 8px; }
   .subscription-toolbar { flex-direction: column; }
   .reminder-hub-item { grid-template-columns: 40px minmax(0, 1fr); }
   .reminder-hub-item .primary-button { grid-column: 2; justify-self: start; }
@@ -294,6 +302,12 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
   .reminder-item .primary-button { grid-column: 2; justify-self: start; }
 }
 
+
+@media (max-width: 360px) {
+  .entry-icon-row { gap: 8px; }
+  .entry-icon-field .icon-picker { grid-template-columns: repeat(4, 30px); gap: 4px; }
+  .entry-icon-field :is(.icon-picker-preview, .icon-picker-button) { width: 30px; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
@@ -343,7 +357,7 @@ label { display: grid; gap: 7px; color: #465974; font-size: 12px; font-weight: 8
 :root[data-theme="dark"] :is(input, textarea)::placeholder { color: #9baac0; }
 :root[data-theme="dark"] .search-form input { background: transparent; border-color: transparent; }
 :root[data-theme="dark"] :is(.brand, .card-title, .internal-search-heading h2, .internal-search-result-title, .modal-heading h2, .emoji-picker-heading h2, .auth-card h1, .empty-state h1, .empty-state h2, .manage-toolbar strong, .subscription-item-heading strong, .reminder-item strong, .reminder-hub-copy strong, .subscription-empty h3, .reminder-empty h3) { color: var(--text); }
-:root[data-theme="dark"] :is(label, .header-link, .header-reminder, .engine-tab, .subcategory-tab, .internal-search-result-meta, .internal-search-heading span, .internal-search-empty, .form-hint, .reminder-settings-copy, .subscription-toolbar p, .subscription-item-main p, .reminder-item p, .reminder-hub-copy p, .manage-toolbar p, .empty-state, .emoji-picker-pagination, .subscription-empty, .reminder-empty) { color: var(--muted); }
+:root[data-theme="dark"] :is(label, .entry-icon-field, .header-link, .header-reminder, .engine-tab, .subcategory-tab, .internal-search-result-meta, .internal-search-heading span, .internal-search-empty, .form-hint, .reminder-settings-copy, .subscription-toolbar p, .subscription-item-main p, .reminder-item p, .reminder-hub-copy p, .manage-toolbar p, .empty-state, .emoji-picker-pagination, .subscription-empty, .reminder-empty) { color: var(--muted); }
 :root[data-theme="dark"] .card-private-note { color: #cfb6f7; }
 :root[data-theme="dark"] :is(.card-icon, .reminder-icon, .icon-picker-preview, .icon-picker-button, .reminder-help, .emoji-picker-grid button, .subscription-empty span, .reminder-empty span) { color: var(--accent); background: var(--raised); border-color: var(--border); }
 :root[data-theme="dark"] :is(.card-controls, .manage-toolbar, .internal-search-result, .reminder-item, .reminder-hub-item, .subscription-item) { background: var(--surface); border-color: var(--border); }

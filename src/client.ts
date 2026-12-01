@@ -348,7 +348,7 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
       <div class="engine-tabs" role="tablist" aria-label="选择搜索引擎">${(Object.keys(searchEngines) as SearchEngine[]).map((engine) => `<button class="engine-tab ${state.selectedEngine === engine ? "active" : ""}" type="button" data-engine="${engine}" role="tab" aria-controls="search-panel" id="engine-${engine}" aria-selected="${state.selectedEngine === engine}">${searchEngines[engine].label}</button>`).join("")}</div>
       <div id="search-panel" role="tabpanel" aria-labelledby="engine-${state.selectedEngine}"><form id="search-form" class="search-form">
         <label class="sr-only" for="search-query">搜索关键词</label>
-        <input id="search-query" name="query" autocomplete="off" placeholder="${state.selectedEngine === "internal" ? "搜索名称、网址、分类或拼音…" : "搜索网页、知识或灵感…"}" value="${escape(state.internalSearchQuery)}" maxlength="200" />
+        <input id="search-query" name="query" autocomplete="off" placeholder="${state.selectedEngine === "internal" ? "搜索名称、网址、分类…" : "搜索网页、知识或灵感…"}" value="${escape(state.internalSearchQuery)}" maxlength="200" />
         <button class="primary-button search-submit" type="submit">搜索</button>
       </form>
       ${internalSearchPanel(navigation, admin)}</div>
@@ -439,7 +439,24 @@ function entryForm(categories: Category[]): string {
   const categoryId = entry?.categoryId ?? state.selectedCategory ?? categories[0]?.id;
   const subcategory = entry ? entry.subcategory : state.selectedSubcategory;
   const reminderMode = entry?.reminderMode ?? "calendar";
-  return modalShell(entry ? "编辑站点" : "添加站点", `<form id="entry-form" class="stack-form"><label class="sr-only" for="entry-category">分类</label><select id="entry-category" name="categoryId" required>${categories.map((category) => `<option value="${category.id}" ${category.id === categoryId ? "selected" : ""}>${escape(category.name)}</option>`).join("")}</select><div class="entry-primary-row"><label>站点名称<input name="title" required maxlength="120" value="${escape(entry?.title)}" autofocus /></label><div class="entry-icon-field"><span>图标</span>${iconPicker(entry?.icon)}</div></div><label>链接 URL<input id="entry-url" name="url" required type="url" maxlength="2000" value="${escape(entry?.url)}" aria-describedby="duplicate-hint" /></label><div id="duplicate-hint" class="duplicate-hint" role="status"></div><div class="form-two"><label>子分类<select id="entry-subcategory" name="subcategory">${subcategoryOptions(categoryId, subcategory)}</select></label><label class="reminder-interval-field">签到间隔<span class="reminder-interval-control"><input name="reminderIntervalDays" type="number" min="1" max="3660" value="${escape(entry?.reminderIntervalDays)}" /><select name="reminderMode"><option value="calendar" ${reminderMode === "calendar" ? "selected" : ""}>天</option><option value="elapsed" ${reminderMode === "elapsed" ? "selected" : ""}>小时</option></select><button class="reminder-help" type="button" aria-label="签到间隔说明" data-tooltip="选择“天”时按北京时间自然日计算，次日凌晨 0 点刷新；选择“小时”时，从完成签到起累计满小时后提醒。">?</button></span></label></div><label><span class="tag-label">标签<span id="entry-tags-hint" class="form-hint">用逗号分隔</span></span><input name="tags" maxlength="500" value="${escape(entry?.tags?.join("，"))}" placeholder="例如：Docker，IPv6，需签到" aria-describedby="entry-tags-hint" /></label><label>私密备注<textarea name="privateNote" maxlength="500" rows="2">${escape(entry?.privateNote)}</textarea></label><label>访客可见性<select name="visibility"><option value="private" ${entry?.visibility !== "public" ? "selected" : ""}>私密</option><option value="public" ${entry?.visibility === "public" ? "selected" : ""}>公开</option></select></label><div class="form-actions"><button class="primary-button" type="submit">${entry ? "保存站点" : "添加站点"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
+  return modalShell(entry ? "编辑站点" : "添加站点", `<form id="entry-form" class="stack-form">
+    <label class="sr-only" for="entry-category">分类</label><select id="entry-category" name="categoryId" required>${categories.map((category) => `<option value="${category.id}" ${category.id === categoryId ? "selected" : ""}>${escape(category.name)}</option>`).join("")}</select>
+    <label>站点名称<input name="title" required maxlength="120" value="${escape(entry?.title)}" autofocus /></label>
+    <div class="entry-icon-row">
+      <div class="entry-icon-field"><span>图标</span>${iconPicker(entry?.icon)}</div>
+      <label>访客可见性<select name="visibility"><option value="private" ${entry?.visibility !== "public" ? "selected" : ""}>私密</option><option value="public" ${entry?.visibility === "public" ? "selected" : ""}>公开</option></select></label>
+    </div>
+    <label>链接<input id="entry-url" name="url" required type="url" maxlength="2000" value="${escape(entry?.url)}" aria-describedby="duplicate-hint" /></label><div id="duplicate-hint" class="duplicate-hint" role="status"></div>
+    <div class="form-two"><label>子分类<select id="entry-subcategory" name="subcategory">${subcategoryOptions(categoryId, subcategory)}</select></label><label class="reminder-interval-field">签到间隔<span class="reminder-interval-control"><input name="reminderIntervalDays" type="number" min="1" max="3660" value="${escape(entry?.reminderIntervalDays)}" /><select name="reminderMode"><option value="calendar" ${reminderMode === "calendar" ? "selected" : ""}>天</option><option value="elapsed" ${reminderMode === "elapsed" ? "selected" : ""}>小时</option></select><button class="reminder-help" type="button" aria-label="签到间隔说明" data-tooltip="选择“天”时按北京时间自然日计算，次日凌晨 0 点刷新；选择“小时”时，从完成签到起累计满小时后提醒。">?</button></span></label></div>
+    <div class="entry-tags-field">
+      <div class="tag-label"><label for="entry-tags">标签</label><span id="entry-tags-hint" class="form-hint">用分号分隔</span></div>
+      <input id="entry-tags" name="tags" maxlength="500" autocomplete="off" aria-describedby="entry-tags-hint${entry?.tags?.length ? " entry-current-tags" : ""}" />
+      ${entry?.tags?.length ? `<p id="entry-current-tags" class="form-hint">已有标签：${escape(entry.tags.join("；"))}（留空保留）</p>
+      <label class="entry-tags-clear"><input type="checkbox" name="clearTags" />清空已有标签</label>` : ""}
+    </div>
+    <label>私密备注<textarea name="privateNote" maxlength="500" rows="1">${escape(entry?.privateNote)}</textarea></label>
+    <div class="form-actions"><button class="primary-button" type="submit">${entry ? "保存站点" : "添加站点"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div>
+  </form>`);
 }
 
 function subcategoryForm(): string {
@@ -1028,8 +1045,11 @@ function formValue(form: HTMLFormElement): Record<string, unknown> {
   const result: Record<string, unknown> = Object.fromEntries(new FormData(form));
   if (typeof result.tags === "string") {
     const tags = parseTagInput(result.tags);
-    if (!tags) throw new Error("标签最多 10 个，每个最多 24 个字符，请用逗号分隔。");
-    result.tags = tags;
+    if (!tags) throw new Error("标签最多 10 个，每个最多 24 个字符，请用分号分隔。");
+    if (result.clearTags && tags.length) throw new Error("要替换标签，请取消勾选“清空已有标签”。");
+    if (result.clearTags || tags.length) result.tags = tags;
+    else delete result.tags;
+    delete result.clearTags;
   }
   for (const key of ["subcategory", "note", "privateNote", "reminderIntervalDays"]) if (result[key] === "") result[key] = null;
   return result;
