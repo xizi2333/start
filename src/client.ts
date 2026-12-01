@@ -448,12 +448,7 @@ function entryForm(categories: Category[]): string {
     </div>
     <label>链接<input id="entry-url" name="url" required type="url" maxlength="2000" value="${escape(entry?.url)}" aria-describedby="duplicate-hint" /></label><div id="duplicate-hint" class="duplicate-hint" role="status"></div>
     <div class="form-two"><label>子分类<select id="entry-subcategory" name="subcategory">${subcategoryOptions(categoryId, subcategory)}</select></label><label class="reminder-interval-field">签到间隔<span class="reminder-interval-control"><input name="reminderIntervalDays" type="number" min="1" max="3660" value="${escape(entry?.reminderIntervalDays)}" /><select name="reminderMode"><option value="calendar" ${reminderMode === "calendar" ? "selected" : ""}>天</option><option value="elapsed" ${reminderMode === "elapsed" ? "selected" : ""}>小时</option></select><button class="reminder-help" type="button" aria-label="签到间隔说明" data-tooltip="选择“天”时按北京时间自然日计算，次日凌晨 0 点刷新；选择“小时”时，从完成签到起累计满小时后提醒。">?</button></span></label></div>
-    <div class="entry-tags-field">
-      <div class="tag-label"><label for="entry-tags">标签</label><span id="entry-tags-hint" class="form-hint">用分号分隔</span></div>
-      <input id="entry-tags" name="tags" maxlength="500" autocomplete="off" aria-describedby="entry-tags-hint${entry?.tags?.length ? " entry-current-tags" : ""}" />
-      ${entry?.tags?.length ? `<p id="entry-current-tags" class="form-hint">已有标签：${escape(entry.tags.join("；"))}（留空保留）</p>
-      <label class="entry-tags-clear"><input type="checkbox" name="clearTags" />清空已有标签</label>` : ""}
-    </div>
+    <label>标签<input id="entry-tags" name="tags" maxlength="500" autocomplete="off" value="${entry?.tags?.length ? `${escape(entry.tags.join("；"))}；` : ""}" /></label>
     <label>私密备注<textarea name="privateNote" maxlength="500" rows="1">${escape(entry?.privateNote)}</textarea></label>
     <div class="form-actions"><button class="primary-button" type="submit">${entry ? "保存站点" : "添加站点"}</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div>
   </form>`);
@@ -1045,11 +1040,8 @@ function formValue(form: HTMLFormElement): Record<string, unknown> {
   const result: Record<string, unknown> = Object.fromEntries(new FormData(form));
   if (typeof result.tags === "string") {
     const tags = parseTagInput(result.tags);
-    if (!tags) throw new Error("标签最多 10 个，每个最多 24 个字符，请用分号分隔。");
-    if (result.clearTags && tags.length) throw new Error("要替换标签，请取消勾选“清空已有标签”。");
-    if (result.clearTags || tags.length) result.tags = tags;
-    else delete result.tags;
-    delete result.clearTags;
+    if (!tags) throw new Error("标签最多 10 个，每个最多 24 个字符。");
+    result.tags = tags;
   }
   for (const key of ["subcategory", "note", "privateNote", "reminderIntervalDays"]) if (result[key] === "") result[key] = null;
   return result;
@@ -1448,6 +1440,11 @@ function bindAdminEvents() {
   app.querySelector<HTMLSelectElement>("#entry-category")?.addEventListener("change", (event) => {
     const subcategory = app.querySelector<HTMLSelectElement>("#entry-subcategory");
     if (subcategory) subcategory.innerHTML = subcategoryOptions(Number((event.currentTarget as HTMLSelectElement).value), null);
+  });
+  const tagsInput = app.querySelector<HTMLInputElement>("#entry-tags");
+  tagsInput?.addEventListener("blur", () => {
+    const tags = tagsInput.value.trimEnd();
+    if (tags && !/[;；]$/.test(tags)) tagsInput.value = `${tags}；`;
   });
   bindIconPicker();
   app.querySelector<HTMLFormElement>("#subcategory-form")?.addEventListener("submit", async (event) => {

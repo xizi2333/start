@@ -131,8 +131,6 @@ input:focus, select:focus, textarea:focus { border-color: #3b82f6; box-shadow: 0
 .card-tags { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .entry-tag { max-width: 100%; overflow-wrap: anywhere; padding: 2px 7px; border: 1px solid #ccdcef; border-radius: 7px; color: #396ebf; background: #eef5ff; font-size: 11px; line-height: 1.5; }
 .tag-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 14px; }
-.tag-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
-.tag-label .form-hint { margin: 0; font-weight: 400; }
 .tag-filter-row label { font-size: 12px; }
 .tag-filter-row select { width: auto; max-width: 100%; min-height: 36px; padding: 6px 30px 6px 10px; font-size: 12px; }
 .tag-filter-row > span { color: #728198; font-size: 12px; }
@@ -175,10 +173,6 @@ label, .entry-icon-field { display: grid; gap: 7px; color: #465974; font-size: 1
 .reminder-help:hover::after, .reminder-help:focus-visible::after { opacity: 1; transform: translateY(0); }
 .entry-icon-row { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: start; gap: 12px; }
 .entry-icon-row select { min-width: 0; }
-.entry-tags-field { display: grid; gap: 7px; }
-.entry-tags-field > .form-hint { margin: 0; overflow-wrap: anywhere; }
-.entry-tags-clear { display: flex; align-items: center; font-weight: 400; }
-.entry-tags-clear input { width: 14px; min-height: 0; margin: 0; }
 #entry-form textarea { height: 46px; min-height: 46px; }
 .theme-toggle, .layout-toggle { display: grid; place-items: center; width: 38px; padding: 0; cursor: pointer; }
 .theme-toggle, .layout-toggle, .header-feedback { height: 38px; min-height: 38px; border: 1px solid #cbdcf1; border-radius: 11px; color: #396ebf; background: #f4f8ff; }
