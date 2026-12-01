@@ -132,8 +132,29 @@ app.addEventListener("error", (event) => {
 }, true);
 
 app.addEventListener("click", (event) => {
-  const button = (event.target as Element).closest<HTMLButtonElement>("[data-search-result-edit]");
-  if (button) void handleAdminAction(button);
+  const target = event.target as Element;
+  const edit = target.closest<HTMLButtonElement>("[data-search-result-edit]");
+  if (edit) {
+    void handleAdminAction(edit);
+    return;
+  }
+  const locate = target.closest<HTMLButtonElement>("[data-search-result-locate]");
+  if (!locate) return;
+  const admin = location.pathname === "/admin";
+  const navigation = admin ? state.navigation : state.publicNavigation;
+  const entry = navigation?.entries.find((item) => item.id === Number(locate.dataset.searchResultLocate));
+  if (!entry) return;
+
+  selectedEntries.clear();
+  selectedTag = "";
+  state.selectedCategory = entry.categoryId;
+  state.selectedSubcategory = entry.subcategory?.trim() ? entry.subcategory : null;
+  if (admin) renderAdminView();
+  else renderPublicView();
+
+  const link = app.querySelector<HTMLAnchorElement>(`[data-entry-id="${entry.id}"] .nav-card-link`);
+  link?.focus({ preventScroll: true });
+  link?.scrollIntoView({ block: "center" });
 });
 
 function escape(value: string | number | null | undefined): string {
@@ -233,7 +254,7 @@ function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string
          ${actionButton("删除", "delete-entry", entry.id, "", "danger-control")}</div>
        </div>`
     : "";
-  return `<article class="nav-card ${managing ? "is-managing is-draggable" : ""}"${managing ? ` draggable="true" data-drag-kind="entry" data-drag-id="${entry.id}" data-drag-category-id="${entry.categoryId}"` : ""}>
+  return `<article data-entry-id="${entry.id}" class="nav-card ${managing ? "is-managing is-draggable" : ""}"${managing ? ` draggable="true" data-drag-kind="entry" data-drag-id="${entry.id}" data-drag-category-id="${entry.categoryId}"` : ""}>
     <a class="nav-card-link" href="${escape(entry.url)}" target="_blank" rel="noopener noreferrer" draggable="false">
       ${cardIcon(entry)}
       <span class="card-content"><strong class="card-title">${escape(entry.title)}</strong>${entryTags(entry)}${notes}</span>
@@ -255,8 +276,7 @@ function internalSearchPanel(navigation: NavigationPayload, admin: boolean): str
     return `<div class="internal-search-row"><a class="internal-search-result" href="${escape(entry.url)}" target="_blank" rel="noopener noreferrer">
       ${cardIcon(entry)}
       <span class="internal-search-result-body"><strong class="internal-search-result-title">${escape(entry.title)}</strong><span class="internal-search-result-meta">${escape(location)} · ${escape(entry.url)}</span>${entryTags(entry)}</span>
-      <span class="internal-search-result-arrow" aria-hidden="true">↗</span>
-    </a>${admin && currentLayout() !== "compact" ? actionButton("编辑", "edit-entry", entry.id, `data-search-result-edit aria-label="编辑 ${escape(entry.title)}"`) : ""}</div>`;
+    </a><button type="button" class="control-button" data-search-result-locate="${entry.id}" aria-label="定位 ${escape(entry.title)}">定位</button>${admin && currentLayout() !== "compact" ? actionButton("编辑", "edit-entry", entry.id, `data-search-result-edit aria-label="编辑 ${escape(entry.title)}"`) : ""}</div>`;
   }).join("");
   return `<section class="internal-search-results" aria-live="polite" aria-label="站内搜索结果">
     <div class="internal-search-heading"><h2>站内搜索</h2><span>${results.length ? `找到 ${results.length} 个结果` : "没有找到匹配的导航站"}</span></div>
