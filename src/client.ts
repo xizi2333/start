@@ -581,7 +581,7 @@ function subscriptionsModal(): string {
         </article>`).join("")}</div>`
       : `<div class="subscription-empty"><span aria-hidden="true">⏳</span><h3>还没有订阅</h3><p>添加会员、域名或服务的到期日期，Cron 会按时提醒你。</p></div>`
     : "";
-  return modalShell("订阅提醒", `<div class="subscription-toolbar"><p>每天北京时间 20:00 检查，到期前按设定天数提醒一次。</p>${actionButton("添加订阅", "new-subscription", undefined, state.subscriptionStorageReady ? "" : "disabled", "primary-button")}</div>${storageStatus}${list}`);
+  return modalShell("订阅提醒", `<div class="subscription-toolbar"><p>每天北京时间 20:00 检查，到期前按设定天数邮件提醒。</p>${actionButton("添加订阅", "new-subscription", undefined, state.subscriptionStorageReady ? "" : "disabled", "primary-button")}</div>${storageStatus}${list}`);
 }
 
 function subscriptionForm(): string {
