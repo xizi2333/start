@@ -99,6 +99,16 @@ Worker 的 Cron 配置为 `0 12 * * *`。Cloudflare Cron 使用 UTC，对应北�
 
 Resend 发件域名的 DNS 记录按 Resend 控制台说明添加到 Cloudflare；只需要发送邮件，不需要启用 Receiving。
 
+### 待确认：普通账户签到提醒与发信服务
+
+以下为待确认方案，尚未实施。当前仍由 Resend 向管理员设置的唯一邮箱发送提醒。
+
+- **开户方式**：仅由管理员邀请，还是允许用户自行注册？是否允许用户自行绑定或更换提醒邮箱，邮箱验证由谁负责？
+- **提醒权限与范围**：普通账户是否只能为自己启用、管理和完成签到？是否先只开放签到提醒，订阅到期提醒继续由管理员使用？
+- **发送与去重**：若支持多个账户，每人只收到属于自己的签到汇总。确认是否沿用当前发送时间，并将发送去重从按日期调整为按账户和日期。
+- **发信服务**：少量邀请用户可试用 Cloudflare Email Sending，Workers 免费计划仅能发往已验证的地址，每个收件人需点一次 Cloudflare 的验证链接，同一账户的目的地址上限为 200 个。若开放自助注册或频繁换绑邮箱，优先评估保留 Resend，也可比较支持向未验证地址发送的 Workers 付费计划。[Cloudflare 收件地址验证](https://developers.cloudflare.com/email-service/configuration/destination-addresses/) · [Cloudflare 限额](https://developers.cloudflare.com/email-service/platform/limits/) · [Cloudflare 定价](https://developers.cloudflare.com/email-service/platform/pricing/) · [Resend 定价](https://resend.com/pricing)
+- **切换条件**：如果决定迁移，先确认实际收件箱能收到邮件，并验证定时发送、失败重试及重复发送保护，再切换正式发送渠道。
+
 ## 订阅到期提醒
 
 订阅提醒提供面向个人使用的基础管理功能，适用于少量订阅记录：
