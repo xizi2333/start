@@ -7,18 +7,18 @@ describe("订阅到期提醒", () => {
     expect(subscriptionReminderDate("2026-03-01", 1)).toBe("2026-02-28");
   });
 
-  it("达到提醒日后只对当前到期日提醒一次", () => {
-    const subscription = { expiresOn: "2026-09-03", remindBeforeDays: 7, lastNotifiedExpiryOn: null };
+  it("从提醒日起持续提醒，过期后已发过的订阅也继续提醒", () => {
+    const subscription = { expiresOn: "2026-09-03", remindBeforeDays: 7, lastNotifiedExpiryOn: "2026-09-03" };
     expect(isSubscriptionReminderDue(subscription, "2026-08-26")).toBe(false);
     expect(isSubscriptionReminderDue(subscription, "2026-08-27")).toBe(true);
     expect(isSubscriptionReminderDue(subscription, "2026-09-04")).toBe(true);
-    expect(isSubscriptionReminderDue({ ...subscription, lastNotifiedExpiryOn: "2026-09-03" }, "2026-09-04")).toBe(false);
+    expect(isSubscriptionReminderDue({ ...subscription, expiresOn: "2026-10-03" }, "2026-09-04")).toBe(false);
   });
 
   it("拒绝无效日期和提醒天数", () => {
     expect(subscriptionReminderDate("2026-02-30", 1)).toBeNull();
     expect(subscriptionReminderDate("2026-09-03", -1)).toBeNull();
-    expect(isSubscriptionReminderDue({ expiresOn: "2026-09-03", remindBeforeDays: 7, lastNotifiedExpiryOn: null }, "bad-date")).toBe(false);
+    expect(isSubscriptionReminderDue({ expiresOn: "2026-09-03", remindBeforeDays: 7 }, "bad-date")).toBe(false);
   });
 
   it("读取订阅列表并保留启用状态和发送标记", async () => {

@@ -29,10 +29,10 @@ export function subscriptionReminderDate(expiresOn: string, remindBeforeDays: nu
 }
 
 export function isSubscriptionReminderDue(
-  subscription: Pick<Subscription, "expiresOn" | "remindBeforeDays" | "lastNotifiedExpiryOn">,
+  subscription: Pick<Subscription, "expiresOn" | "remindBeforeDays">,
   currentDate: string,
 ): boolean {
-  if (!parseDateKey(currentDate) || subscription.lastNotifiedExpiryOn === subscription.expiresOn) return false;
+  if (!parseDateKey(currentDate)) return false;
   const reminderDate = subscriptionReminderDate(subscription.expiresOn, subscription.remindBeforeDays);
   return reminderDate !== null && reminderDate <= currentDate;
 }

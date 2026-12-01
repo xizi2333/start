@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { beijingDateKey, sendScheduledReminderEmail, type DueEmailReminder, type ReminderEmailEnv } from "../src/email-reminders";
 import type { DueSubscriptionReminder } from "../src/subscription-reminders";
 
-function database(dueReminders: DueEmailReminder[], dueSubscriptions: DueSubscriptionReminder[] = []) {
+function database(dueReminders: DueEmailReminder[], dueSubscriptions: (DueSubscriptionReminder & { isActive?: boolean })[] = []) {
   const sentDates = new Set<string>();
   const notifiedSubscriptionExpiry = new Map<number, string>();
   const queries: string[] = [];
@@ -29,7 +29,7 @@ function database(dueReminders: DueEmailReminder[], dueSubscriptions: DueSubscri
           }
           if (query.includes("FROM subscriptions")) {
             return {
-              results: dueSubscriptions.map((reminder) => ({
+              results: dueSubscriptions.filter((reminder) => reminder.isActive !== false).map((reminder) => ({
                 id: reminder.id,
                 name: reminder.name,
                 expires_on: reminder.expiresOn,
@@ -106,11 +106,10 @@ describe("签到邮件提醒", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it("将订阅到期提醒合并发送，并在同一到期日之后不重复发送", async () => {
-    const dueSubscriptions: DueSubscriptionReminder[] = [
-      { id: 7, name: "云服务会员", expiresOn: "2026-09-03", remindBeforeDays: 7, url: "https://example.com/account", note: "记得续费" },
-    ];
-    const { db } = database([], dueSubscriptions);
+  it("从提醒日到逾期每天发送，续期、停用或删除后停止当前提醒", async () => {
+    const subscription = { id: 7, name: "云服务会员", expiresOn: "2026-09-03", remindBeforeDays: 7, url: "https://example.com/account", note: "记得续费", isActive: true };
+    const subscriptions = [subscription];
+    const { db } = database([], subscriptions);
     const requests: RequestInit[] = [];
     const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
       requests.push(init ?? {});
@@ -119,11 +118,24 @@ describe("签到邮件提醒", () => {
     const firstTime = Date.UTC(2026, 7, 27, 12);
 
     const first = await sendScheduledReminderEmail(environment(db), firstTime, fetcher);
-    const nextDay = await sendScheduledReminderEmail(environment(db), firstTime + 86_400_000, fetcher);
+    const sameDay = await sendScheduledReminderEmail(environment(db), firstTime, fetcher);
+    const nextDay = await sendScheduledReminderEmail(environment(db), Date.UTC(2026, 7, 28, 12), fetcher);
+    const overdue = await sendScheduledReminderEmail(environment(db), Date.UTC(2026, 8, 4, 12), fetcher);
 
     expect(first).toMatchObject({ status: "sent", reminderCount: 1, subscriptionReminderCount: 1 });
-    expect(nextDay).toMatchObject({ status: "skipped", reason: "no-overdue-reminders" });
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(sameDay).toMatchObject({ status: "skipped", reason: "already-sent" });
+    expect(nextDay).toMatchObject({ status: "sent", subscriptionReminderCount: 1 });
+    expect(overdue).toMatchObject({ status: "sent", subscriptionReminderCount: 1 });
+
+    subscription.expiresOn = "2026-10-03";
+    expect(await sendScheduledReminderEmail(environment(db), Date.UTC(2026, 8, 5, 12), fetcher)).toMatchObject({ status: "skipped", reason: "no-overdue-reminders" });
+    expect(await sendScheduledReminderEmail(environment(db), Date.UTC(2026, 8, 26, 12), fetcher)).toMatchObject({ status: "sent", subscriptionReminderCount: 1 });
+    subscription.isActive = false;
+    expect(await sendScheduledReminderEmail(environment(db), Date.UTC(2026, 8, 27, 12), fetcher)).toMatchObject({ status: "skipped", reason: "no-overdue-reminders" });
+    subscription.isActive = true;
+    subscriptions.pop();
+    expect(await sendScheduledReminderEmail(environment(db), Date.UTC(2026, 8, 28, 12), fetcher)).toMatchObject({ status: "skipped", reason: "no-overdue-reminders" });
+    expect(fetcher).toHaveBeenCalledTimes(4);
     const payload = JSON.parse(String(requests[0].body));
     expect(payload.subject).toContain("订阅到期提醒");
     expect(payload.html).toContain("云服务会员");

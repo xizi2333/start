@@ -556,7 +556,7 @@ function refreshReminderButton() {
 
 function subscriptionStatus(subscription: Subscription): string {
   const timing = subscriptionTiming(subscription);
-  return `<span class="subscription-status is-${timing.tone}" data-subscription-status="${subscription.id}">${timing.label}</span>${subscription.isActive ? `<span class="subscription-status is-notified">${subscription.lastNotifiedExpiryOn === subscription.expiresOn ? "本轮邮件已提醒" : "本轮邮件未提醒"}</span>` : ""}`;
+  return `<span class="subscription-status is-${timing.tone}" data-subscription-status="${subscription.id}">${timing.label}</span>${subscription.isActive && subscription.lastNotifiedExpiryOn === subscription.expiresOn ? '<span class="subscription-status is-notified">本轮邮件已提醒</span>' : ""}`;
 }
 
 function subscriptionsModal(): string {
