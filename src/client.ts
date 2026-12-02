@@ -350,7 +350,7 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
   const categoryTabs = navigation.categories.length
     ? `<div class="tab-row"><div class="category-tabs" role="tablist" aria-label="导航分类">${navigation.categories.map((item) => `<button type="button" data-category="${item.id}" class="category-tab ${item.id === category?.id ? "active" : ""} ${state.isManaging ? "is-draggable" : ""}" role="tab" aria-controls="category-panel" id="category-${item.id}" aria-selected="${item.id === category?.id}"${state.isManaging ? ` draggable="true" data-drag-kind="category" data-drag-id="${item.id}"` : ""}>${escape(item.name)}<span>${navigation.entries.filter((entry) => entry.categoryId === item.id).length}</span></button>`).join("")}</div></div>`
     : "";
-  const subcategoryTabs = category
+  const subcategoryTabs = category && (admin || subcategories.length)
     ? `<div class="tab-row subcategory-row"><div class="subcategory-tabs" role="tablist" aria-label="子分类">${subcategories.map((subcategory) => `<button type="button" data-subcategory="${escape(subcategory.name)}" class="subcategory-tab ${state.selectedSubcategory === subcategory.name ? "active" : ""} ${admin && state.isManaging ? "is-draggable" : ""}"${admin && state.isManaging ? ` draggable="true" data-drag-kind="subcategory" data-drag-id="${subcategory.id}" data-drag-category-id="${subcategory.categoryId}"` : ""} role="tab" aria-controls="subcategory-panel" id="subcategory-${subcategory.id}" aria-selected="${state.selectedSubcategory === subcategory.name}">${escape(subcategory.name)} (${categoryEntries.filter((entry) => entry.subcategory === subcategory.name).length})</button>`).join("")}${admin && ungroupedCount ? `<button type="button" data-subcategory-filter="ungrouped" class="subcategory-tab ${state.selectedSubcategory === null ? "active" : ""}" role="tab" aria-controls="subcategory-panel" id="subcategory-ungrouped" aria-selected="${state.selectedSubcategory === null}">未分组 (${ungroupedCount})</button>` : ""}</div></div>`
     : "";
 
@@ -361,7 +361,7 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
       ${subcategoryTabs}
       ${tagFilter}
       ${admin ? categoryTools(category, activeSubcategory) : ""}
-      <div class="navigation-grid" id="subcategory-panel" ${category ? `role="tabpanel" aria-labelledby="${activeSubcategory ? `subcategory-${activeSubcategory.id}` : state.selectedSubcategory === null && ungroupedCount ? "subcategory-ungrouped" : `category-${category.id}`}"` : 'aria-label="导航站点"'}>${entries.length ? entries.map((entry) => card(entry, state.isManaging, admin && currentLayout() !== "compact")).join("") : admin ? empty : ""}</div>
+      ${admin || entries.length ? `<div class="navigation-grid" id="subcategory-panel" ${category ? `role="tabpanel" aria-labelledby="${activeSubcategory ? `subcategory-${activeSubcategory.id}` : state.selectedSubcategory === null && ungroupedCount ? "subcategory-ungrouped" : `category-${category.id}`}"` : 'aria-label="导航站点"'}>${entries.length ? entries.map((entry) => card(entry, state.isManaging, admin && currentLayout() !== "compact")).join("") : empty}</div>` : ""}
       </div>
     </section>`
     : "";
