@@ -275,7 +275,10 @@ function internalSearchPanel(navigation: NavigationPayload, admin: boolean): str
     const location = entry.subcategory ? `${categoryName} / ${entry.subcategory}` : categoryName;
     return `<div class="internal-search-row"><a class="internal-search-result" href="${escape(entry.url)}" target="_blank" rel="noopener noreferrer">
       ${cardIcon(entry)}
-      <span class="internal-search-result-body"><strong class="internal-search-result-title">${escape(entry.title)}</strong><span class="internal-search-result-meta">${escape(location)} · ${escape(entry.url)}</span>${entryTags(entry)}</span>
+      <span class="internal-search-result-body">
+        <strong class="internal-search-result-title">${escape(entry.title)}</strong>
+        <span class="internal-search-result-details"><span class="internal-search-result-meta">${escape(location)} · ${escape(entry.url)}</span>${entryTags(entry)}</span>
+      </span>
     </a><button type="button" class="control-button" data-search-result-locate="${entry.id}" aria-label="定位 ${escape(entry.title)}">定位</button>${admin && currentLayout() !== "compact" ? actionButton("编辑", "edit-entry", entry.id, `data-search-result-edit aria-label="编辑 ${escape(entry.title)}"`) : ""}</div>`;
   }).join("");
   return `<section class="internal-search-results" aria-live="polite" aria-label="站内搜索结果">
