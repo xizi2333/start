@@ -207,15 +207,15 @@ function actionButton(label: string, action: string, id?: number, extra = "", cl
 
 function navigationShell(content: string, admin = false): string {
   const adminTools = admin
-    ? `<a href="/" class="header-link">查看公开页</a>
+    ? `<div class="header-actions"><a href="/" class="header-link">查看公开页</a>
          <button class="header-action ${state.isManaging ? "is-active" : ""}" type="button" data-action="toggle-manage">${state.isManaging ? "完成管理" : "管理"}</button>
          <button class="header-reminder" type="button" data-action="open-reminder-hub" aria-busy="${reminderLoading}">${reminderLabel()}</button>
        <button class="header-link" type="button" data-action="open-feedback">访客留言</button>
        <button class="header-link" type="button" data-action="open-transfer">导入与备份</button>
-       <button class="header-link" type="button" data-action="logout">退出</button>`
+       <button class="header-link" type="button" data-action="logout">退出</button></div>`
     : `<a href="/#visitor-feedback" class="header-link header-feedback" data-open-feedback>留言建议</a>`;
   const preferences = `<div class="appearance-controls">${themeToggleMarkup()}${layoutToggleMarkup()}</div>`;
-  return `<header class="site-header"><a class="brand" href="/" aria-label="返回导航首页"><span class="brand-mark" aria-hidden="true">◆</span><span>个人导航</span></a><nav aria-label="页面操作">${preferences}${adminTools}</nav></header>${content}`;
+  return `<header class="site-header${admin ? " is-admin" : ""}"><a class="brand" href="/" aria-label="返回导航首页"><span class="brand-mark" aria-hidden="true">◆</span><span>个人导航</span></a><nav aria-label="页面操作">${preferences}${adminTools}</nav></header>${content}`;
 }
 
 function selectedCategory(navigation: NavigationPayload): Category | undefined {
@@ -717,7 +717,7 @@ async function renderAdmin() {
 
 function renderFailure(caught: unknown) {
   const message = caught instanceof Error ? caught.message : "页面暂时不可用。";
-  app.innerHTML = navigationShell(`<section class="empty-state page-state"><span>!</span><h1>暂时无法加载</h1><p>${escape(message)}</p><button class="primary-button" type="button" id="retry">重试</button></section>`);
+  app.innerHTML = navigationShell(`<section class="empty-state page-state"><span class="empty-state-icon" aria-hidden="true">!</span><h1>暂时无法加载</h1><p>${escape(message)}</p><button class="primary-button" type="button" id="retry">重试</button></section>`);
   document.querySelector("#retry")?.addEventListener("click", () => {
     if (location.pathname === "/admin") void renderAdmin();
     else void renderPublic();
