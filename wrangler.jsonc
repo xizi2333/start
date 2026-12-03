@@ -4,6 +4,10 @@
 	"main": "src/worker.ts",
 	"compatibility_date": "2026-07-27",
 	"preview_urls": false,
+	"keep_vars": true,
+	"vars": {
+		"AI_ASSISTANT_ENABLED": "1"
+	},
 	"observability": {
 		"enabled": true,
 		"logs": {

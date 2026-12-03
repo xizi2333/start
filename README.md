@@ -48,7 +48,7 @@
 登录 `/admin` 后，从右下角的头像打开。助手可以回答通用问题、介绍本站操作，以及推荐导航公开页能看到的已有收藏。收起面板可继续对话，刷新、退出或点「新对话」会清空当前记录。
 
 - 发送消息时，问题、最近两轮对话、本站使用说明和匹配的公开站点摘要会交由 Cloudflare Workers AI 处理。模型收到的站点摘要只含名称、域名、分类和标签等公开字段；站点链接由 Worker 从已有收藏生成。
-- 功能默认关闭。试用前确认 Cloudflare 账户使用 Workers Free，然后在部署使用的 `wrangler.jsonc` 的 `vars` 中设定 `"AI_ASSISTANT_ENABLED": "1"`，按现有流程部署。设为 `"0"` 后重新部署即可关闭。复用现有 Worker 和 D1，无需新的 Secrets 或数据库迁移。
+- 仓库的 `wrangler.jsonc` 已设定 `"AI_ASSISTANT_ENABLED": "1"`，并通过 `keep_vars` 保留控制台已有的运行时变量。按现有流程部署后即可试用。若希望用完免费额度后停止推理，请确认 Cloudflare 账户使用 Workers Free。将开关设为 `"0"` 后重新部署即可关闭。复用现有 Worker 和 D1，无需新的 Secrets 或数据库迁移。
 - Workers Free 的 AI 免费额度为每天 10,000 Neurons，UTC 00:00 重置。查看 Cloudflare 控制台的 Workers AI 用量即可核对实际消耗。额度耗尽时仍可使用站内搜索。[Workers AI 定价](https://developers.cloudflare.com/workers-ai/platform/pricing/)
 - `npm.cmd test` 使用模拟 AI binding。真实本地联调时可使用同目录的临时 Wrangler 配置副本，将 `ai.remote` 设为 `true`，保留本地 D1，登录 Wrangler 后以 `wrangler dev --config <配置副本> --var AI_ASSISTANT_ENABLED:1` 启动。真实联调会使用账户的 Workers AI 额度。[Cloudflare 本地开发绑定](https://developers.cloudflare.com/workers/local-development/bindings-per-env/)
 
