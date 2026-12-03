@@ -39,6 +39,25 @@ export interface NavigationPayload {
   entries: Entry[];
 }
 
+export const ASSISTANT_QUESTION_LIMIT = 1000;
+export const ASSISTANT_HISTORY_LIMIT = 2;
+export const ASSISTANT_HISTORY_ANSWER_LIMIT = 2400;
+
+export interface AssistantTurn {
+  question: string;
+  answer: string;
+}
+
+export interface AssistantRequest {
+  question: string;
+  history: AssistantTurn[];
+}
+
+export interface AssistantReply {
+  answer: string;
+  sites: Array<{ id: number; title: string; url: string; category: string }>;
+}
+
 export interface EntryChanges {
   entries: Entry[];
   subcategories: Subcategory[];

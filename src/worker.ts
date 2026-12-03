@@ -10,8 +10,9 @@ import { imageAdmin, imagePage, imageShare, type ImageBucket } from "./image-lib
 import { cacheEntryIcon, siteIconAdmin, siteIconFile } from "./site-icons";
 import type { Category, Entry, EntryChanges, NavigationPayload, Reminder, ReminderMode, Subcategory, SubscriptionListPayload, Visibility } from "./shared";
 import { normalizeTags, storedTags } from "./tags";
+import { assistantAvailable, chatWithAssistant, type AssistantEnv } from "./assistant";
 
-export interface Env extends AuthConfig {
+export interface Env extends AuthConfig, AssistantEnv {
   IMAGES_BUCKET?: ImageBucket;
   DB: D1Database;
   ASSETS: Fetcher;
@@ -337,6 +338,7 @@ async function adminApi(request: Request, env: Env, path: string, ctx: Execution
   const user = await requireAdmin(request, env); if (user instanceof Response) return user;
   if (request.method !== "GET") { const originError = assertSameOrigin(request); if (originError) return originError; }
   if (path === "/api/admin/me" && request.method === "GET") return json({ email: user.username });
+  if (path === "/api/admin/assistant/chat" && request.method === "POST") return chatWithAssistant(request, env, () => allNavigation(env, true));
   if (path === "/api/admin/navigation" && request.method === "GET") return json(await allNavigation(env, false));
   if (path === "/api/admin/navigation/backup" && request.method === "GET") {
     const navigation = await allNavigation(env, false);
@@ -427,7 +429,10 @@ async function adminApi(request: Request, env: Env, path: string, ctx: Execution
 }
 
 async function authApi(request: Request, env: Env, path: string): Promise<Response> {
-  if (path === "/api/auth/me" && request.method === "GET") return json({ authenticated: await hasActiveSession(request, env) });
+  if (path === "/api/auth/me" && request.method === "GET") {
+    const authenticated = await hasActiveSession(request, env);
+    return json({ authenticated, ...(authenticated && assistantAvailable(env) ? { assistantEnabled: true } : {}) });
+  }
   if (path === "/api/auth/login" && request.method === "POST") {
     const origin = request.headers.get("origin");
     if (origin && origin !== new URL(request.url).origin) return error("请求来源无效。", 403);
