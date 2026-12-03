@@ -45,7 +45,6 @@
   --radius-lg: 16px;
   --radius-xl: 20px;
   --ease: cubic-bezier(.2, .7, .3, 1);
-  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%238394ab' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 4.5 3 3 3-3'/%3E%3C/svg%3E");
   --search-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%238394ab' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");
   --empty-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232f66d0' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 13h5l1.5 3h5L16 13h5'/%3E%3Cpath d='M5.5 5h13L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5z'/%3E%3C/svg%3E");
   color: var(--text);
@@ -55,7 +54,10 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   scroll-padding-top: 96px;
-  scrollbar-gutter: stable;
+}
+
+@media (min-width: 761px) and (hover: hover) {
+  :root { scrollbar-gutter: stable; }
 }
 
 :root[data-theme="dark"] {
@@ -139,15 +141,7 @@ input, select, textarea {
 }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: .85; }
 textarea { min-height: 78px; resize: vertical; line-height: 1.55; }
-select {
-  appearance: none;
-  padding-right: 34px;
-  background-image: var(--select-arrow);
-  background-repeat: no-repeat;
-  background-position: right 12px center;
-  background-size: 12px;
-  cursor: pointer;
-}
+select { cursor: pointer; }
 input:hover:not(:focus):not(:disabled), select:hover:not(:focus):not(:disabled), textarea:hover:not(:focus):not(:disabled) { border-color: var(--accent-border); }
 input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: var(--ring); }
 input:disabled, select:disabled, textarea:disabled { opacity: .6; cursor: not-allowed; }
@@ -303,9 +297,9 @@ p { color: var(--text-2); }
 .category-tab span { display: inline-grid; min-width: 22px; height: 22px; place-items: center; border-radius: 999px; padding: 0 6px; color: var(--muted); background: var(--raised); font-size: 11px; font-weight: 800; }
 .category-tab.active span { color: inherit; background: rgb(255 255 255 / .2); }
 .subcategory-row { margin: -4px 0 18px; }
-.subcategory-tabs { min-width: 0; flex: 1; display: flex; gap: 4px; overflow-x: auto; padding: 0 2px; border-bottom: 1px solid var(--border); }
+.subcategory-tabs { min-width: 0; flex: 1; display: flex; gap: 4px; overflow-x: auto; overflow-y: hidden; padding: 0 2px; border-bottom: 1px solid var(--border); }
 .subcategory-tab { position: relative; flex: 0 0 auto; min-height: 38px; border: 0; border-radius: 8px 8px 0 0; padding: 0 12px; color: var(--muted); background: transparent; font-size: 13px; font-weight: 700; transition: color .16s ease, background-color .16s ease; }
-.subcategory-tab::after { content: ""; position: absolute; right: 10px; bottom: -1px; left: 10px; height: 2px; border-radius: 2px; background: transparent; transition: background-color .16s ease; }
+.subcategory-tab::after { content: ""; position: absolute; right: 10px; bottom: 0; left: 10px; height: 2px; border-radius: 2px; background: transparent; transition: background-color .16s ease; }
 .subcategory-tab:hover { color: var(--accent); background: var(--accent-soft); }
 .subcategory-tab.active { color: var(--accent); }
 .subcategory-tab.active::after { background: var(--accent); }
@@ -448,7 +442,7 @@ p { color: var(--text-2); }
 .form-hint a { color: var(--accent); font-weight: 700; }
 .reminder-interval-control { display: grid; grid-template-columns: minmax(0, 1fr) 84px 24px; align-items: center; gap: 6px; }
 .reminder-interval-control input, .reminder-interval-control select { min-width: 0; }
-.reminder-interval-control select { padding-left: 10px; padding-right: 28px; background-position: right 9px center; }
+.reminder-interval-control select { padding-left: 10px; padding-right: 10px; }
 .subscription-reminder-control { display: grid; grid-template-columns: minmax(0, 1fr) 24px; align-items: center; gap: 6px; }
 .subscription-reminder-control input { min-width: 0; }
 .reminder-help { position: relative; width: 24px; min-height: 24px; display: grid; place-items: center; border: 1px solid var(--accent-border); border-radius: 50%; padding: 0; color: var(--accent); background: var(--accent-soft); font-size: 12px; font-weight: 800; line-height: 1; }
