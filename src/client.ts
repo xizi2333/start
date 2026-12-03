@@ -305,6 +305,10 @@ function focusSearchInput() {
   input.setSelectionRange(input.value.length, input.value.length);
 }
 
+function searchPlaceholder(): string {
+  return state.selectedEngine === "internal" ? "搜索名称、网址、分类…" : "搜索网页、知识或灵感…";
+}
+
 function categoryTools(category: Category | undefined, subcategory: Subcategory | undefined): string {
   if (!state.isManaging) return "";
   if (!category) return `<div class="manage-toolbar"><p>从分类开始整理你的导航。</p>${actionButton("新建分类", "new-category", undefined, "", "primary-button")}</div>`;
@@ -368,13 +372,14 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
 
   return navigationShell(`<main>
     <section class="search-area" aria-label="站内与网页搜索">
-      <div class="engine-tabs" role="tablist" aria-label="选择搜索引擎">${(Object.keys(searchEngines) as SearchEngine[]).map((engine) => `<button class="engine-tab ${state.selectedEngine === engine ? "active" : ""}" type="button" data-engine="${engine}" role="tab" aria-controls="search-panel" id="engine-${engine}" aria-selected="${state.selectedEngine === engine}">${searchEngines[engine].label}</button>`).join("")}</div>
-      <div id="search-panel" role="tabpanel" aria-labelledby="engine-${state.selectedEngine}"><form id="search-form" class="search-form">
+      <form id="search-form" class="search-form">
+        <label class="sr-only" for="search-engine">选择搜索引擎</label>
+        <select id="search-engine" class="search-engine">${Object.entries(searchEngines).map(([engine, { label }]) => `<option value="${engine}"${engine === state.selectedEngine ? " selected" : ""}>${label}</option>`).join("")}</select>
         <label class="sr-only" for="search-query">搜索关键词</label>
-        <input id="search-query" name="query" autocomplete="off" placeholder="${state.selectedEngine === "internal" ? "搜索名称、网址、分类…" : "搜索网页、知识或灵感…"}" value="${escape(state.internalSearchQuery)}" maxlength="200" />
+        <input id="search-query" name="query" autocomplete="off" placeholder="${searchPlaceholder()}" value="${escape(state.internalSearchQuery)}" maxlength="200" />
         <button class="primary-button search-submit" type="submit">搜索</button>
       </form>
-      ${internalSearchPanel(navigation, admin)}</div>
+      ${internalSearchPanel(navigation, admin)}
     </section>
     ${content}
   </main>
@@ -772,27 +777,28 @@ function bindNavigationEvents(admin: boolean) {
     if (query) window.open(`${searchEngines[state.selectedEngine].url}${encodeURIComponent(query)}`, "_blank", "noopener,noreferrer");
   });
   const searchInput = app.querySelector<HTMLInputElement>("#search-query");
-  searchInput?.addEventListener("input", async () => {
-    state.internalSearchQuery = searchInput.value;
-    if (state.selectedEngine !== "internal") return;
+  const updateSearchResults = async () => {
     const navigation = admin ? state.navigation : state.publicNavigation;
     if (!navigation) return;
     refreshInternalSearchPanel(navigation, admin);
     const query = state.internalSearchQuery;
-    if (/[a-z]/i.test(query)) {
+    if (state.selectedEngine === "internal" && /[a-z]/i.test(query)) {
       try {
         await loadPinyinSearch();
         const latest = admin ? state.navigation : state.publicNavigation;
-        if (latest && state.internalSearchQuery === query && !state.modal) refreshInternalSearchPanel(latest, admin);
-      } catch { if (state.internalSearchQuery === query) notice("拼音搜索暂时无法加载，仍可使用中文和网址搜索。", "error"); }
+        if (latest && state.selectedEngine === "internal" && state.internalSearchQuery === query && !state.modal) refreshInternalSearchPanel(latest, admin);
+      } catch { if (state.selectedEngine === "internal" && state.internalSearchQuery === query) notice("拼音搜索暂时无法加载，仍可使用中文和网址搜索。", "error"); }
     }
+  };
+  searchInput?.addEventListener("input", () => {
+    state.internalSearchQuery = searchInput.value;
+    if (state.selectedEngine === "internal") void updateSearchResults();
   });
-  app.querySelectorAll<HTMLButtonElement>("[data-engine]").forEach((node) => node.addEventListener("click", () => {
-    state.selectedEngine = node.dataset.engine as SearchEngine;
-    if (admin) renderAdminView();
-    else renderPublicView();
-    focusSearchInput();
-  }));
+  app.querySelector<HTMLSelectElement>("#search-engine")?.addEventListener("change", (event) => {
+    state.selectedEngine = (event.currentTarget as HTMLSelectElement).value as SearchEngine;
+    if (searchInput) searchInput.placeholder = searchPlaceholder();
+    void updateSearchResults();
+  });
   app.querySelectorAll<HTMLButtonElement>("[data-category]").forEach((node) => node.addEventListener("click", () => {
     selectedEntries.clear();
     selectedTag = "";
