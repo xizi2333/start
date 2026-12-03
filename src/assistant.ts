@@ -20,7 +20,7 @@ export interface AssistantEnv {
 }
 
 const MODEL = "@cf/google/gemma-4-26b-a4b-it";
-const TIMEOUT_MS = 20_000;
+const TIMEOUT_MS = 30_000;
 const BODY_LIMIT = 48 * 1024;
 const segmenter = new Intl.Segmenter("zh-CN", { granularity: "word" });
 const commonWords = new Set(["什么", "怎么", "如何", "哪个", "哪些", "这个", "那个", "有没有", "可以", "推荐", "网站", "导航", "工具", "收藏", "the", "and", "for", "can", "how"]);
@@ -122,11 +122,21 @@ function asReply(result: unknown, candidates: ReturnType<typeof siteCandidates>)
   const output = record(result);
   const choice = Array.isArray(output?.choices) ? record(output.choices[0]) : null;
   const content = record(choice?.message)?.content ?? output?.response;
-  let value: unknown;
-  try { value = typeof content === "string" ? JSON.parse(content) : content; } catch { return null; }
+  let value: unknown = content;
+  if (typeof content === "string") {
+    const text = content.trim();
+    const fenced = /^```(?:json)?\s*\n([\s\S]*?)\n```$/i.exec(text);
+    try { value = JSON.parse(fenced?.[1] ?? text); } catch {
+      // A completed plain-text answer can be shown without cards. Skip broken structured output and reasoning blocks.
+      const answer = boundedText(text, 5000);
+      if (!answer || choice?.finish_reason !== "stop" || /^(?:\{|\[|<|```|")|<(?:\||\/?think)/i.test(answer)) return null;
+      return { answer, sites: [] };
+    }
+  }
   const data = record(value);
   const answer = boundedText(data?.answer, 5000);
-  if (!answer || !Array.isArray(data?.siteIds)) return null;
+  if (!answer) return null;
+  if (!Array.isArray(data?.siteIds)) return { answer, sites: [] };
   const allowedSites = new Map(candidates.map(({ site }) => [site.id, site]));
   const sites: AssistantReply["sites"] = [];
   for (const id of new Set(data.siteIds)) {
@@ -144,11 +154,11 @@ export function assistantAvailable(env: AssistantEnv): env is AssistantEnv & Req
 
 export async function chatWithAssistant(request: Request, env: AssistantEnv, loadPublicNavigation: () => Promise<NavigationPayload>): Promise<Response> {
   const started = Date.now();
-  const respond = (data: unknown, status = 200) => {
-    console.info("assistant chat", { status, durationMs: Date.now() - started });
+  const respond = (data: unknown, status = 200, code?: string) => {
+    console.info("assistant chat", { status, durationMs: Date.now() - started, ...(code ? { code } : {}) });
     return Response.json(data, { status, headers: { "cache-control": "no-store" } });
   };
-  const fail = (error: string, status: number, code: string) => respond({ error, code }, status);
+  const fail = (error: string, status: number, code: string) => respond({ error, code }, status, code);
   if (!assistantAvailable(env)) return fail("AI 助手目前未启用。", 503, "ASSISTANT_DISABLED");
   const chat = await readChat(request);
   if (!chat) return fail(`请输入有效的问题，每条最多 ${ASSISTANT_QUESTION_LIMIT} 字。`, 400, "ASSISTANT_INVALID_INPUT");
@@ -175,9 +185,10 @@ export async function chatWithAssistant(request: Request, env: AssistantEnv, loa
     return reply ? respond(reply) : fail("AI 暂时未能生成有效回复，请重试。", 502, "ASSISTANT_INVALID_REPLY");
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : "";
-    const code = String(record(caught)?.code ?? message.match(/\b(3036|3007|3040)\b/)?.[1] ?? "");
+    const code = /^(3036|3007|3040)$/.exec(String(record(caught)?.code))?.[0] ?? message.match(/\b(3036|3007|3040)\b/)?.[1];
     if (code === "3036") return fail("今天的 Workers AI 免费额度已用完，额度在 UTC 00:00 重置。", 429, "ASSISTANT_QUOTA");
-    if (code === "3007") return fail("等待回复超时，请重试。", 504, "ASSISTANT_TIMEOUT");
+    if (code === "3007") return fail("Cloudflare AI 未能及时回复，请稍后重试。", 504, "ASSISTANT_UPSTREAM_TIMEOUT");
+    if (code === "3040") return fail("Cloudflare AI 当前繁忙，请稍后重试。", 503, "ASSISTANT_CAPACITY");
     return fail("AI 助手暂时不可用，请稍后重试。", 503, "ASSISTANT_UNAVAILABLE");
   } finally { clearTimeout(timer); }
 }

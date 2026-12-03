@@ -117,21 +117,65 @@ describe("管理员 AI 助手", () => {
     expect(await exhausted.json()).toMatchObject({ code: "ASSISTANT_QUOTA" });
   });
 
-  it("处理无效回复和挂起的模型请求", async () => {
+  it.each([
+    { content: '{"answer":"容器共享宿主内核。"}', sites: [] },
+    { content: "容器共享宿主内核。", sites: [] },
+    { content: '```json\n{"answer":"容器共享宿主内核。","siteIds":[2,1]}\n```', sites: [1] },
+  ])("保留有效正文，只展示通过校验的站点 %#", async ({ content, sites }) => {
     const { env, run } = environment();
-    run.mockResolvedValueOnce({ choices: [{ message: { content: "<html>" } }] });
-    expect((await post(env)).status).toBe(502);
+    run.mockResolvedValueOnce({ choices: [{ finish_reason: "stop", message: { content } }] });
+    const response = await post(env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ answer: "容器共享宿主内核。", sites: sites.map((id) => expect.objectContaining({ id })) });
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { finish_reason: "stop", content: "<html>" },
+    { finish_reason: "stop", content: '{"answer":"回答未结束' },
+    { finish_reason: "stop", content: "分析中 <think>内部推理</think>" },
+    { finish_reason: "length", content: "回答被截断" },
+  ])("拒绝没有有效正文的回复 %#", async ({ finish_reason, content }) => {
+    const { env, run } = environment();
+    run.mockResolvedValueOnce({ choices: [{ finish_reason, message: { content } }] });
+    const response = await post(env);
+    expect(response.status).toBe(502);
+    expect(await response.json()).toMatchObject({ code: "ASSISTANT_INVALID_REPLY" });
+  });
+
+  it.each([
+    { error: new Error("InferenceUpstreamError: 3007: timeout"), status: 504, code: "ASSISTANT_UPSTREAM_TIMEOUT" },
+    { error: Object.assign(new Error("InferenceUpstreamError: 3040: out of capacity"), { code: "ERR_AI" }), status: 503, code: "ASSISTANT_CAPACITY" },
+  ])("区分平台超时和繁忙 %#", async ({ error, status, code }) => {
+    const { env, run } = environment();
+    run.mockRejectedValueOnce(error);
+    const response = await post(env);
+    expect(response.status).toBe(status);
+    expect(await response.json()).toMatchObject({ code });
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("在 30 秒内接受较慢的回复，超时后不重复调用模型", async () => {
+    const { env, run } = environment();
     vi.useFakeTimers();
     try {
-      let start!: () => void;
-      const started = new Promise<void>((resolve) => { start = resolve; });
-      run.mockImplementationOnce(() => { start(); return new Promise(() => {}); });
-      const pending = post(env);
-      await started;
-      await vi.advanceTimersByTimeAsync(20_000);
-      const response = await pending;
-      expect(response.status).toBe(504);
-      expect(await response.json()).toMatchObject({ code: "ASSISTANT_TIMEOUT" });
+      for (const delay of [25_000, 35_000]) {
+        let start!: () => void;
+        const started = new Promise<void>((resolve) => { start = resolve; });
+        run.mockImplementationOnce(() => {
+          start();
+          return new Promise((resolve) => {
+            setTimeout(() => resolve({ response: { answer: "较慢的回复", siteIds: [] } }), delay);
+          });
+        });
+        const pending = post(env);
+        await started;
+        await vi.advanceTimersByTimeAsync(Math.min(delay, 30_000));
+        const response = await pending;
+        expect(response.status).toBe(delay === 25_000 ? 200 : 504);
+        expect(await response.json()).toMatchObject(delay === 25_000 ? { answer: "较慢的回复" } : { code: "ASSISTANT_TIMEOUT" });
+      }
+      expect(run).toHaveBeenCalledTimes(2);
     } finally { vi.useRealTimers(); }
   });
 });
