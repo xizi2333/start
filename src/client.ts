@@ -13,6 +13,7 @@ import { applyNavigationOrder, matchesSubcategory, mergeEntryChanges, mergeVisib
 import type { Category, Entry, EntryChanges, NavigationPayload, Reminder, ReminderSettings, Subcategory, Subscription, SubscriptionListPayload, FeedbackInbox, VisitorFeedback } from "./shared";
 
 const app = document.querySelector<HTMLElement>("#app")!;
+let assistant: ReturnType<typeof import("./assistant-client").mountAssistant> | undefined;
 let transferUi: typeof import("./bookmark-ui") | undefined;
 let entryPreviewUrl:string|undefined;
 
@@ -664,6 +665,7 @@ function renderAdminView() {
   if (subcategoryTabs && state.selectedCategory !== null) subcategoryTabs.scrollLeft = subcategoryScrollPositions.get(state.selectedCategory) ?? 0;
   bindNavigationEvents(true);
   bindAdminEvents();
+  assistant?.setBlocked(!!state.modal);
   renderedModal = state.modal;
   modalFormSnapshot = formSnapshot();
   if (state.modal) {
@@ -705,7 +707,7 @@ async function loadReminderData(generation = adminLoadGeneration) {
 async function renderAdmin() {
   const generation = ++adminLoadGeneration;
   try {
-    const auth = await api<{ authenticated: boolean }>("/api/auth/me", { headers: {} });
+    const auth = await api<{ authenticated: boolean; assistantEnabled?: boolean }>("/api/auth/me", { headers: {} });
     if (generation !== adminLoadGeneration) return;
     if (!auth.authenticated) return renderLogin();
     const navigation = await api<NavigationPayload>("/api/admin/navigation", { headers: {} });
@@ -714,13 +716,33 @@ async function renderAdmin() {
     for (const id of selectedEntries) if (!navigation.entries.some((entry) => entry.id === id)) selectedEntries.delete(id);
     reminderLoading = true;
     renderAdminView();
+    if (auth.assistantEnabled === true) void showAssistant(generation);
+    else removeAssistant();
     void loadReminderData(generation);
   } catch (caught) {
     if (generation === adminLoadGeneration) renderFailure(caught);
   }
 }
 
+async function showAssistant(generation: number) {
+  if (assistant) return;
+  try {
+    const { mountAssistant } = await import("./assistant-client");
+    if (generation !== adminLoadGeneration || assistant) return;
+    assistant = mountAssistant(renderLogin);
+    assistant.setBlocked(!!state.modal);
+  } catch {
+    if (generation === adminLoadGeneration) notice("AI 助手面板加载失败，请刷新后重试。", "error");
+  }
+}
+
+function removeAssistant() {
+  assistant?.destroy();
+  assistant = undefined;
+}
+
 function renderFailure(caught: unknown) {
+  removeAssistant();
   const message = caught instanceof Error ? caught.message : "页面暂时不可用。";
   app.innerHTML = navigationShell(`<section class="empty-state page-state"><span class="empty-state-icon" aria-hidden="true">!</span><h1>暂时无法加载</h1><p>${escape(message)}</p><button class="primary-button" type="button" id="retry">重试</button></section>`);
   document.querySelector("#retry")?.addEventListener("click", () => {
@@ -731,6 +753,7 @@ function renderFailure(caught: unknown) {
 
 function renderLogin() {
   adminLoadGeneration++;
+  removeAssistant();
   reminderLoading = false;
   state.navigation = null;
   state.subscriptions = [];

@@ -26,6 +26,7 @@
 - 邮件提醒：由 Cron 每天检查，通过 Resend 发送签到和订阅到期汇总邮件。
 - 订阅提醒：维护少量会员、域名或服务的到期日期；`0` 表示到期当天提醒。
 - 文本云盘：提供轻量的文本文件管理与分享能力，复用管理员 Session，数据存储在 D1 的 `textdisk_files` 表中。
+- AI 助手：启用后在管理页右下角打开，支持通用问答、本站操作帮助和公开收藏推荐。
 
 ## 页面和接口
 
@@ -35,11 +36,21 @@
 | `/api/public/feedback` | 无，仅同源 POST | 提交留言及可选站点 |
 | `/api/admin/feedback` | 管理员 Session | 待处理留言列表 |
 | `/api/admin/feedback/<id>` | 管理员 Session，同源 POST | 逐条批准、已读或忽略 |
+| `/api/admin/assistant/chat` | 管理员 Session，同源 POST | AI 对话及公开收藏推荐 |
 | `/admin` | 管理员密码 | 导航管理、签到提醒、订阅提醒和提醒邮箱 |
 | `/admin/textdisk/` | 管理员 Session | 文本文件管理和编辑 |
 | `/textdisk/<Token>/<路径>/<文件名>` | Token | 公开读取已分享的文本文件 |
 
 `/admin/textdisk/` 直接访问时，如果当前没有 Session，会跳转到 `/admin` 登录；登录成功后返回文本云盘页面。导航管理和文本云盘使用同一套管理员密码和 Session。
+
+## AI 助手
+
+登录 `/admin` 后，从右下角的头像打开。助手可以回答通用问题、介绍本站操作，以及推荐导航公开页能看到的已有收藏。收起面板可继续对话，刷新、退出或点「新对话」会清空当前记录。
+
+- 发送消息时，问题、最近两轮对话、本站使用说明和匹配的公开站点摘要会交由 Cloudflare Workers AI 处理。模型收到的站点摘要只含名称、域名、分类和标签等公开字段；站点链接由 Worker 从已有收藏生成。
+- 功能默认关闭。试用前确认 Cloudflare 账户使用 Workers Free，然后在部署使用的 `wrangler.jsonc` 的 `vars` 中设定 `"AI_ASSISTANT_ENABLED": "1"`，按现有流程部署。设为 `"0"` 后重新部署即可关闭。复用现有 Worker 和 D1，无需新的 Secrets 或数据库迁移。
+- Workers Free 的 AI 免费额度为每天 10,000 Neurons，UTC 00:00 重置。查看 Cloudflare 控制台的 Workers AI 用量即可核对实际消耗。额度耗尽时仍可使用站内搜索。[Workers AI 定价](https://developers.cloudflare.com/workers-ai/platform/pricing/)
+- `npm.cmd test` 使用模拟 AI binding。真实本地联调时可使用同目录的临时 Wrangler 配置副本，将 `ai.remote` 设为 `true`，保留本地 D1，登录 Wrangler 后以 `wrangler dev --config <配置副本> --var AI_ASSISTANT_ENABLED:1` 启动。真实联调会使用账户的 Workers AI 额度。[Cloudflare 本地开发绑定](https://developers.cloudflare.com/workers/local-development/bindings-per-env/)
 
 ## 访客留言与站点审核
 
