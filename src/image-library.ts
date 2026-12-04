@@ -15,6 +15,13 @@ export interface ImageRow {
   sha256: string; state: string; share_token: string | null; created_at: number; updated_at: number; source_host: string | null;
 }
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+export const IMAGE_STORAGE_LIMIT_BYTES = 512 * 1024 ** 2;
+const UPLOAD_CLEANUP_GRACE_MS = 5 * 60_000;
+
+export class ImageCapacityError extends Error {
+  constructor() { super("图床总容量上限为 0.5 GiB，剩余空间不足。请先清理不需要的图片。"); }
+}
+
 const ID = /^[a-f0-9]{32}$/;
 const token = () => crypto.randomUUID().replaceAll("-", "");
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
@@ -71,6 +78,11 @@ function metadata(value: unknown, limit: number, empty=false): string {
 }
 async function rowById(env: ImageEnv, id: string) { return env.DB.prepare("SELECT * FROM image_library WHERE id = ?").bind(id).first<ImageRow>(); }
 
+async function imageUsage(env: ImageEnv) {
+  const result = await env.DB.prepare("SELECT COALESCE(SUM(size), 0) AS used FROM image_library").first<{ used: number }>();
+  return { usedBytes: result?.used ?? 0, limitBytes: IMAGE_STORAGE_LIMIT_BYTES };
+}
+
 async function upload(request: Request, env: ImageEnv): Promise<Response> {
   const name=metadata(decodeURIComponent(request.headers.get("x-image-name") ?? "image"),160);
   const folder=metadata(decodeURIComponent(request.headers.get("x-image-folder") ?? ""),80,true);
@@ -79,7 +91,10 @@ async function upload(request: Request, env: ImageEnv): Promise<Response> {
   try {
     const {row,duplicate}=await saveImageBytes(env,bytes,{name,folder});
     return json({image:output(row),duplicate},duplicate?200:201);
-  } catch { return error("上传未完成，未生成外链。请刷新列表；若存在失败记录，可删除后重试。",503); }
+  } catch (caught) {
+    if (caught instanceof ImageCapacityError) return error(caught.message,409);
+    return error("上传未完成，未生成外链。请刷新列表；若存在失败记录，可删除后重试。",503);
+  }
 }
 
 export async function saveImageBytes(env: ImageEnv, bytes: Uint8Array<ArrayBuffer>, info: {name:string;folder:string;sourceHost?:string}): Promise<{row:ImageRow;duplicate:boolean}> {
@@ -91,8 +106,13 @@ export async function saveImageBytes(env: ImageEnv, bytes: Uint8Array<ArrayBuffe
   if (existing) return {row:existing,duplicate:true};
   const id=token(), key=`images/${id}.${format.ext}`, now=Date.now();
   try {
-    await env.DB.prepare("INSERT INTO image_library (id, object_key, name, folder, mime, size, sha256, state, share_token, created_at, updated_at, source_host) VALUES (?, ?, ?, ?, ?, ?, ?, 'uploading', NULL, ?, ?, ?)")
-      .bind(id,key,info.name,info.folder,format.mime,bytes.length,sha,now,now,info.sourceHost??null).run();
+    // Reserve capacity in the same D1 statement so concurrent uploads cannot pass the same budget check.
+    const reserved=await env.DB.prepare(`
+      INSERT INTO image_library (id, object_key, name, folder, mime, size, sha256, state, share_token, created_at, updated_at, source_host)
+      SELECT ?, ?, ?, ?, ?, ?, ?, 'uploading', NULL, ?, ?, ?
+      WHERE (SELECT COALESCE(SUM(size), 0) FROM image_library) <= ?
+    `).bind(id,key,info.name,info.folder,format.mime,bytes.length,sha,now,now,info.sourceHost??null,IMAGE_STORAGE_LIMIT_BYTES-bytes.length).run();
+    if (!reserved.meta.changes) throw new ImageCapacityError();
   } catch (caught) {
     // Another isolate may have completed the same managed image concurrently.
     const winner=info.sourceHost ? await find() : null;
@@ -130,9 +150,12 @@ export async function imageAdmin(request: Request, env: ImageEnv): Promise<Respo
       if (q) { clauses.push("name LIKE ? ESCAPE '\\'"); values.push(`%${q.replace(/[\\%_]/g,c=>`\\${c}`)}%`); }
       if (folder) { clauses.push("folder = ?"); values.push(folder); }
       if (visibility!=="all") clauses.push(visibility==="shared" ? "share_token IS NOT NULL AND state = 'ready'" : "share_token IS NULL AND source_host IS NULL");
-      const rows=(await env.DB.prepare(`SELECT * FROM image_library WHERE ${clauses.join(" AND ")} ORDER BY created_at DESC, id DESC LIMIT 41`).bind(...values).all<ImageRow>()).results;
+      const [{ results: rows }, usage] = await Promise.all([
+        env.DB.prepare(`SELECT * FROM image_library WHERE ${clauses.join(" AND ")} ORDER BY created_at DESC, id DESC LIMIT 41`).bind(...values).all<ImageRow>(),
+        imageUsage(env),
+      ]);
       const more=rows.length>40; const items=rows.slice(0,40), last=items.at(-1);
-      return json({ items:items.map(output), cursor:more && last ? `${last.created_at}:${last.id}` : null });
+      return json({ items:items.map(output), cursor:more && last ? `${last.created_at}:${last.id}` : null, ...usage });
     }
     if (path==="/api/admin/images" && request.method==="POST") return await upload(request,env);
     const match=path.match(/^\/api\/admin\/images\/([a-f0-9]{32})(\/file)?$/); if (!match) return error("未找到接口。",404);
@@ -153,10 +176,14 @@ export async function imageAdmin(request: Request, env: ImageEnv): Promise<Respo
     }
     if (request.method==="DELETE") {
       // Revoke first; R2 failure leaves a visible record so the admin can retry cleanup.
-      await env.DB.prepare("UPDATE image_library SET state = 'deleting', share_token = NULL, updated_at = ? WHERE id = ?").bind(Date.now(),row.id).run();
+      // Wait for a recent upload before allowing deletion to release its reservation.
+      const now = Date.now();
+      const marked = await env.DB.prepare("UPDATE image_library SET state = 'deleting', share_token = NULL, updated_at = ? WHERE id = ? AND (state <> 'uploading' OR updated_at <= ?)")
+        .bind(now,row.id,now-UPLOAD_CLEANUP_GRACE_MS).run();
+      if (!marked.meta.changes) return error("图片正在上传，请稍后刷新或清理。",409);
       await env.IMAGES_BUCKET.delete(row.object_key);
       await env.DB.prepare("DELETE FROM image_library WHERE id = ? AND state = 'deleting'").bind(row.id).run();
-      return json({ok:true});
+      return json({ok:true,...await imageUsage(env)});
     }
     return error("不支持的操作。",405);
   } catch (caught) {

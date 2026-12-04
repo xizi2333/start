@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { createSession } from "../src/auth";
-import { detectImage, MAX_IMAGE_BYTES, type ImageBucket } from "../src/image-library";
+import { detectImage, IMAGE_STORAGE_LIMIT_BYTES, MAX_IMAGE_BYTES, type ImageBucket } from "../src/image-library";
 import worker, { type Env } from "../src/worker";
 
 const sqliteModule="node:sqlite", fsModule="node:fs";
@@ -28,6 +28,52 @@ describe("图片格式校验",()=>{
   });
 });
 describe.skipIf(!DatabaseSync)("R2 图床鉴权及数据一致性",()=>{
+  it("普通上传和站点图标共享容量预留，并发时不会超额写入 R2",async()=>{
+    const t=await setup();
+    const bucket=t.env.IMAGES_BUCKET!;
+    const put=bucket.put.bind(bucket);
+    let start!:()=>void, release!:()=>void;
+    const started=new Promise<void>(resolve=>{start=resolve;});
+    const writing=new Promise<void>(resolve=>{release=resolve;});
+    bucket.put=async(...args)=>{start();await writing;return put(...args);};
+    try{
+      t.sql.prepare(`INSERT INTO image_library (id, object_key, name, mime, size, sha256, state, created_at, updated_at)
+        VALUES ('old', 'old.png', '旧图', 'image/png', ?, 'old', 'failed', 0, 0)`).run(IMAGE_STORAGE_LIMIT_BYTES-png.length);
+      const upload=t.upload();
+      try{
+        await started;
+        const pending=t.sql.prepare("SELECT id FROM image_library WHERE state = 'uploading'").get();
+        expect((await t.call(`/api/admin/images/${pending.id}`,{method:"DELETE"})).status).toBe(409);
+        const full=await t.call("/api/admin/site-icons",{method:"POST",body:png,headers:{
+          "content-type":"image/png","x-icon-url":encodeURIComponent("https://example.com"),
+        }});
+        expect(full.status).toBe(409);
+        expect((await full.json() as {error:string}).error).toContain("0.5 GiB");
+        expect(t.objects.size).toBe(0);
+        const usage=await (await t.call("/api/admin/images?visibility=shared")).json();
+        expect(usage).toMatchObject({items:[],usedBytes:IMAGE_STORAGE_LIMIT_BYTES,limitBytes:IMAGE_STORAGE_LIMIT_BYTES});
+      }finally{release();await upload;}
+      expect(await (await t.upload()).json()).toMatchObject({duplicate:true});
+      expect(t.objects.size).toBe(1);
+    }finally{t.sql.close();}
+  });
+
+  it("删除失败保留图床占用，清理成功后重新允许上传",async()=>{
+    const t=await setup();try{
+      const imageId="e".repeat(32);
+      t.sql.prepare(`INSERT INTO image_library (id, object_key, name, mime, size, sha256, state, created_at, updated_at)
+        VALUES (?, 'old.png', '旧图', 'image/png', ?, 'old', 'ready', 0, 0)`).run(imageId,IMAGE_STORAGE_LIMIT_BYTES);
+      expect((await t.upload()).status).toBe(409);
+      t.failDelete(true);
+      expect((await t.call(`/api/admin/images/${imageId}`,{method:"DELETE"})).status).toBe(503);
+      expect((await t.upload()).status).toBe(409);
+      t.failDelete(false);
+      const cleaned=await t.call(`/api/admin/images/${imageId}`,{method:"DELETE"});
+      expect(await cleaned.json()).toMatchObject({ok:true,usedBytes:0,limitBytes:IMAGE_STORAGE_LIMIT_BYTES});
+      expect((await t.upload()).status).toBe(201);
+    }finally{t.sql.close();}
+  });
+
   it("默认私密、私密去重、分享撤销和重新开启后旧链接失效",async()=>{
     const t=await setup();try {
       const response=await t.upload();expect(response.status).toBe(201);const {image}=await response.json() as any;

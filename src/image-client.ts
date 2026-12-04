@@ -10,6 +10,7 @@ let items:LibraryImage[]=[],cursor:string|null=null,generation=0,uploading=false
 let retryFiles:File[]=[];
 root.innerHTML=`<header><a href="/admin" class="back">← 返回导航</a><h1>个人图床</h1><a href="/admin/textdisk/">文本云盘</a></header>
 <main><section class="panel upload-panel"><div><h2>上传图片</h2><p>默认私密 · PNG / JPEG / GIF / WebP / ICO · 每张最多 10 MB</p></div>
+<p id="image-usage" hidden></p>
 <div id="drop-zone" tabindex="0" role="button" aria-label="选择或拖拽图片上传"><strong>拖拽图片到这里，或点击选择</strong><span>也可以粘贴剪贴板中的图片；每批最多 20 张</span></div>
 <input id="image-files" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/x-icon,.ico" multiple hidden>
 <div class="upload-options"><label>上传分组<input id="upload-folder" maxlength="80" placeholder="例如：生活、图标"></label><label class="check"><input id="icon-mode" type="checkbox">生成图标（缩小到 256 像素 WebP）</label></div>
@@ -21,6 +22,13 @@ root.innerHTML=`<header><a href="/admin" class="back">← 返回导航</a><h1>�
 const el=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
 const status=el("status");
 const message=(error:unknown)=>error instanceof Error?error.message:"操作失败，请重试。";
+
+function renderUsage({usedBytes,limitBytes}:{usedBytes:number;limitBytes:number}) {
+  const usage=el("image-usage");
+  if(!Number.isFinite(usedBytes)||!Number.isFinite(limitBytes))return;
+  usage.textContent=`已用 ${(usedBytes/1024**2).toFixed(2)} MiB / ${limitBytes/1024**3} GiB（含站点图标）`;
+  usage.hidden=false;
+}
 
 function render() {
   el("image-grid").innerHTML=items.map(image=>`<article class="image-card" data-id="${image.id}">
@@ -36,10 +44,10 @@ async function load(append=false) {
   if (append && cursor) params.set("cursor",cursor);
   el<HTMLButtonElement>("load-more").disabled=true;status.textContent="加载中…";
   try {
-    const data=await api<{items:LibraryImage[];cursor:string|null}>(`/api/admin/images?${params}`);
+    const data=await api<{items:LibraryImage[];cursor:string|null;usedBytes:number;limitBytes:number}>(`/api/admin/images?${params}`);
     if (mine!==generation) return;
     if (!Array.isArray(data.items)) throw new Error("图床列表响应无效，请检查前后端版本。");
-    items=append?[...items,...data.items.filter(i=>!items.some(old=>old.id===i.id))]:data.items;cursor=data.cursor;render();status.textContent=`已显示 ${items.length} 张图片`;return true;
+    items=append?[...items,...data.items.filter(i=>!items.some(old=>old.id===i.id))]:data.items;cursor=data.cursor;renderUsage(data);render();status.textContent=`已显示 ${items.length} 张图片`;return true;
   }catch(error){if(mine===generation)status.textContent=message(error);}
   finally{if(mine===generation)el<HTMLButtonElement>("load-more").disabled=false;}
 }
@@ -71,7 +79,7 @@ el("image-grid").addEventListener("click",async event=>{
   if(action==="delete"){
     if(!confirm(`删除“${image.name}”？图片及外链将不可用，使用它的图标也会失效。`))return;
     mutating=true;button.disabled=true;
-    try{await api(`/api/admin/images/${image.id}`,{method:"DELETE",body:"{}"});items=items.filter(i=>i.id!==image.id);render();status.textContent="图片已删除。";}
+    try{const data=await api<{usedBytes:number;limitBytes:number}>(`/api/admin/images/${image.id}`,{method:"DELETE",body:"{}"});items=items.filter(i=>i.id!==image.id);renderUsage(data);render();status.textContent="图片已删除。";}
     catch(error){await load();status.textContent=message(error);}finally{mutating=false;button.disabled=false;}
   }
 });

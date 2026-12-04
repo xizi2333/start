@@ -1,7 +1,7 @@
 import { hasActiveSession } from "./auth";
 import { isIconPlaceholder } from "./icon-placeholder";
 import { ICON_PROVIDER_ORIGIN, iconFromLink } from "./icon-url";
-import { detectImage, imageHeaders, imageResponse, readLimited, saveImageBytes, type ImageEnv, type ImageRow } from "./image-library";
+import { detectImage, ImageCapacityError, imageHeaders, imageResponse, readLimited, saveImageBytes, type ImageEnv, type ImageRow } from "./image-library";
 
 const PROVIDER = ICON_PROVIDER_ORIGIN;
 const MAX_ICON_BYTES = 1024 * 1024;
@@ -185,6 +185,7 @@ export async function siteIconAdmin(request: Request, env: ImageEnv): Promise<Re
   } catch (caught) {
     // Raw SVG is returned only as JSON data to the authenticated editor, never served or stored as an image/document.
     if (caught instanceof SvgIcon) return json({conversion:{mime:"image/svg+xml",base64:base64(caught.bytes)}});
+    if (caught instanceof ImageCapacityError) return json({error:caught.message},409);
     if (caught instanceof IconError) return json({error:caught.message,...(caught.code?{code:caught.code}:{})},caught.status);
     if (caught instanceof SyntaxError || caught instanceof URIError || caught instanceof Error && /大小限制|文件为空/.test(caught.message)) return json({error:"请求格式无效。"},400);
     if (caught instanceof Error && /no such (?:table|column)/i.test(caught.message)) return json({error:"请先执行 D1 迁移 0012_site_icons.sql。"},503);
