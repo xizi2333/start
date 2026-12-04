@@ -14,6 +14,23 @@ export interface UploadDestination {
 export const transferApi = "/api/admin/files";
 export const transferPath = (id: string) => `${transferApi}/${id}`;
 
+export function filesFromDrop(transfer: Pick<DataTransfer, "items" | "files">) {
+  const items = Array.from(transfer.items).filter((item) => item.kind === "file");
+  const files: File[] = [];
+  let skippedFolders = 0;
+  for (const item of items) {
+    const entryItem = item as DataTransferItem & { getAsEntry?(): FileSystemEntry | null };
+    const entry = entryItem.getAsEntry?.() ?? entryItem.webkitGetAsEntry?.();
+    if (entry?.isDirectory) {
+      skippedFolders++;
+      continue;
+    }
+    const file = item.getAsFile();
+    if (file) files.push(file);
+  }
+  return { files: items.length ? files : Array.from(transfer.files), skippedFolders };
+}
+
 async function hash(blob: Blob) {
   const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");

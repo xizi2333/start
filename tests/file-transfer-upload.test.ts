@@ -1,10 +1,25 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TRANSFER_PART_SIZE, type TransferStatus } from "../src/file-transfer-shared";
-import { uploadTransfer } from "../src/file-transfer-upload";
+import { filesFromDrop, uploadTransfer } from "../src/file-transfer-upload";
 
 const destination = { id: "1".repeat(32), name: "movie.mp4", folder: "", permanent: true };
 const prefix = new Uint8Array(TRANSFER_PART_SIZE);
 const tail = new Uint8Array([71, 12, 230]);
+
+it("拖入文件夹时跳过目录占位，保留同批有效文件和真正的空文件", () => {
+  const folderPlaceholder = new File([], "漫画前10章最终版");
+  const empty = new File([], "empty.txt");
+  const image = new File([tail], "图.png");
+  const items = [
+    { kind: "file", webkitGetAsEntry: () => ({ isDirectory: true }), getAsFile: () => folderPlaceholder },
+    { kind: "file", webkitGetAsEntry: () => ({ isDirectory: false }), getAsFile: () => empty },
+    { kind: "file", getAsFile: () => image },
+  ];
+  const drop = { items, files: [folderPlaceholder, empty, image] } as unknown as Pick<DataTransfer, "items" | "files">;
+  expect(filesFromDrop(drop)).toEqual({ files: [empty, image], skippedFolders: 1 });
+  expect(filesFromDrop({ ...drop, items: [] as unknown as DataTransferItemList, files: [image] as unknown as FileList }))
+    .toEqual({ files: [image], skippedFolders: 0 });
+});
 
 async function fixture() {
   const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", prefix)), (byte) => byte.toString(16).padStart(2, "0")).join("");

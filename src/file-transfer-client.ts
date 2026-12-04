@@ -3,7 +3,7 @@ import "./file-transfer.css";
 import { themeToggleMarkup } from "./appearance";
 import { api, ApiError } from "./api";
 import type { TransferFile, TransferList, TransferStatus } from "./file-transfer-shared";
-import { transferApi, transferPath, uploadTransfer, type UploadDestination } from "./file-transfer-upload";
+import { filesFromDrop, transferApi, transferPath, uploadTransfer, type UploadDestination } from "./file-transfer-upload";
 
 const root = document.querySelector<HTMLElement>("#files-app")!;
 root.innerHTML = `
@@ -15,6 +15,7 @@ root.innerHTML = `
     <section class="files-panel files-upload" aria-labelledby="files-upload-title">
       <div class="files-heading"><h2 id="files-upload-title">上传文件</h2><span id="files-usage"></span></div>
       <button id="files-drop" type="button" class="files-drop"><strong>选择或拖入文件</strong><span>保留原件 · 单文件最多 5 GiB</span></button>
+      <p id="files-upload-notice" class="files-status files-danger" role="alert" hidden></p>
       <input id="files-picker" type="file" multiple hidden>
       <input id="files-resume-picker" type="file" hidden>
       <div class="files-options">
@@ -64,6 +65,7 @@ const element = <T extends HTMLElement>(selector: string) => root.querySelector<
 const input = element<HTMLInputElement>("#files-picker");
 const resumeInput = element<HTMLInputElement>("#files-resume-picker");
 const drop = element<HTMLButtonElement>("#files-drop");
+const uploadNotice = element("#files-upload-notice");
 const filters = element<HTMLFormElement>("#files-filters");
 const list = element<HTMLUListElement>("#files-list");
 const queue = element<HTMLOListElement>("#files-queue");
@@ -243,7 +245,12 @@ async function edit(data: object, text: string) {
 }
 
 drop.onclick = () => input.click();
-input.onchange = () => { const selected = [...input.files ?? []]; input.value = ""; void uploadFiles(selected); };
+input.onchange = () => {
+  const selected = [...input.files ?? []];
+  input.value = "";
+  if (selected.length) uploadNotice.hidden = true;
+  void uploadFiles(selected);
+};
 resumeInput.onchange = () => {
   const selected = [...resumeInput.files ?? []], task = resuming;
   resumeInput.value = ""; resuming = undefined;
@@ -253,7 +260,11 @@ drop.ondragover = (event) => { event.preventDefault(); drop.classList.toggle("is
 drop.ondragleave = () => drop.classList.remove("is-over");
 drop.ondrop = (event) => {
   event.preventDefault(); drop.classList.remove("is-over");
-  void uploadFiles([...event.dataTransfer?.files ?? []]);
+  if (!event.dataTransfer || uploading) return;
+  const { files, skippedFolders } = filesFromDrop(event.dataTransfer);
+  uploadNotice.hidden = skippedFolders === 0;
+  uploadNotice.textContent = skippedFolders ? `已跳过 ${skippedFolders} 个文件夹。请先将文件夹打包成 ZIP，再上传 ZIP 文件。` : "";
+  void uploadFiles(files);
 };
 filters.onsubmit = (event) => { event.preventDefault(); void load(); };
 more.onclick = () => void load(true);
