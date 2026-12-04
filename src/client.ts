@@ -209,6 +209,7 @@ function actionButton(label: string, action: string, id?: number, extra = "", cl
 function navigationShell(content: string, admin = false): string {
   const adminTools = admin
     ? `<div class="header-actions"><a href="/" class="header-link">查看公开页</a>
+       <a href="/admin/files/" class="header-link">文件传输</a>
          <button class="header-action ${state.isManaging ? "is-active" : ""}" type="button" data-action="toggle-manage">${state.isManaging ? "完成管理" : "管理"}</button>
          <button class="header-reminder" type="button" data-action="open-reminder-hub" aria-busy="${reminderLoading}">${reminderLabel()}</button>
        <button class="header-link" type="button" data-action="open-feedback">访客留言</button>
@@ -773,7 +774,7 @@ function renderLogin() {
     try {
       await api("/api/auth/login", { method: "POST", body: JSON.stringify({ password: form.get("password") }) });
       const next = new URLSearchParams(location.search).get("next");
-      window.location.replace(next === "/admin/textdisk/" || next === "/admin/images/" ? next : "/admin");
+      window.location.replace(next && ["/admin/textdisk/", "/admin/images/", "/admin/files/"].includes(next) ? next : "/admin");
     } catch (caught) {
       notice(messageOf(caught), "error");
       if (submitButton) {

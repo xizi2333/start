@@ -17,6 +17,10 @@ interface D1Database {
 
 interface Fetcher { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>; }
 
+declare class FixedLengthStream extends TransformStream<Uint8Array, Uint8Array> {
+  constructor(length: number);
+}
+
 interface ExecutionContext { waitUntil(promise: Promise<unknown>): void; passThroughOnException(): void; }
 
 interface ScheduledController { scheduledTime: number; cron: string; noRetry(): void; }

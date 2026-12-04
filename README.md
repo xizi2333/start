@@ -26,6 +26,7 @@
 - 邮件提醒：由 Cron 每天检查，通过 Resend 发送签到和订阅到期汇总邮件。
 - 订阅提醒：维护少量会员、域名或服务的到期日期；`0` 表示到期当天提醒。
 - 文本云盘：提供轻量的文本文件管理与分享能力，复用管理员 Session，数据存储在 D1 的 `textdisk_files` 表中。
+- 文件传输：上传和下载原件，支持临时中转、长期保存、分片续传和可撤回的取件链接。
 - AI 助手：启用后在管理页右下角打开，支持通用问答、本站操作帮助和公开收藏推荐。
 
 ## 页面和接口
@@ -39,6 +40,8 @@
 | `/api/admin/assistant/chat` | 管理员 Session，同源 POST | AI 对话及公开收藏推荐 |
 | `/admin` | 管理员密码 | 导航管理、签到提醒、订阅提醒和提醒邮箱 |
 | `/admin/textdisk/` | 管理员 Session | 文本文件管理和编辑 |
+| `/admin/files/` | 管理员 Session | 文件上传、续传、归档及取件链接 |
+| `/files/<ID>/<Token>` | Token | 有效期内下载单个原始文件 |
 | `/textdisk/<Token>/<路径>/<文件名>` | Token | 公开读取已分享的文本文件 |
 
 `/admin/textdisk/` 直接访问时，如果当前没有 Session，会跳转到 `/admin` 登录；登录成功后返回文本云盘页面。导航管理和文本云盘使用同一套管理员密码和 Session。
@@ -145,6 +148,22 @@ Resend 发件域名的 DNS 记录按 Resend 控制台说明添加到 Cloudflare�
 
 文本云盘管理页面由当前 Worker 的 Workers Assets 提供，公开分享内容由 Worker 路由直接读取。
 
+## 文件传输
+
+登录导航管理页后打开「文件传输」。上传默认私密，上传完成后临时文件保留 7 天；也可选择长期保存，或在过期前修改。生成的取件链接默认有效 24 小时，可改为 1 小时或 7 天。文件到期、撤回链接或生成新链接后，旧链接无法再下载。图片、视频及其他文件都按原始字节存储和下载。
+
+- 单文件上限 5 GiB；超过 16 MiB 的文件分片上传。网络中断、暂停或刷新后，从列表选择原文件继续，浏览器会先核对已接收分片。未完成的上传超过 24 小时无进展后进入定时清理。
+- 内容存在私有 R2 Standard 桶 `transfers`；清单、上传进度及权限存在现有 D1。删除和过期清理由 Worker 处理，R2 删除成功后释放传输区容量。传输区默认 8 GiB，可在 Wrangler 的 `vars` 或 Cloudflare 运行时变量设置正整数 `TRANSFER_STORAGE_LIMIT_GIB` 调整。此限制和账户的 R2 免费额度分别计算，图床仍占用同一个账户的免费额度。
+
+首次发布前，在 Cloudflare 账户中创建 **私有、Standard 类型**的 `transfers` 桶，然后应用 D1 迁移。若主分支连接了 Git 自动部署，先完成这两步，再推送代码。
+
+```powershell
+npx.cmd wrangler r2 bucket create transfers --storage-class Standard
+npx.cmd wrangler d1 migrations apply start --remote
+```
+
+取件通过本站 Worker 检查权限。请保持 R2 桶私有，并让 `/files/*` 遵循 Worker 的不缓存响应。R2 的默认未完成 multipart 清理可兜底；已上传文件的保留期限由 D1 管理。
+
 ## 数据库和迁移
 
 项目使用 Cloudflare D1，绑定名称为 `DB`，当前配置的数据库名称为 `start`。迁移文件位于 `migrations/`，按顺序包括：
@@ -164,6 +183,7 @@ Resend 发件域名的 DNS 记录按 Resend 控制台说明添加到 Cloudflare�
 | `0011_image_library.sql` | R2 图床元数据和分享权限 |
 | `0012_site_icons.sql` | 自动站点图标标记、内容去重和域名缓存 |
 | `0013_entry_tags.sql` | 站点标签，已有站点默认无标签 |
+| `0014_file_transfers.sql` | 文件传输记录和已确认分片 |
 
 功能共用一个 D1，但数据表按用途分开：导航使用 `categories`、`subcategories`、`entries`；认证使用 `admin_sessions` 和 `login_attempts`；邮件使用 `reminder_settings` 和 `reminder_email_deliveries`；订阅使用 `subscriptions`；文本云盘使用 `textdisk_files`；访客留言使用 `visitor_feedback` 和 `feedback_rate_limits`。
 

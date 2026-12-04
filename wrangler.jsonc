@@ -40,6 +40,10 @@
 			"/admin/images/*",
 			"/images",
 			"/images/*",
+			"/admin/files",
+			"/admin/files/*",
+			"/files",
+			"/files/*",
 			"/icons",
 			"/icons/*",
 			"/admin/textdisk",
@@ -60,6 +64,10 @@
 		{
 			"binding": "IMAGES_BUCKET",
 			"bucket_name": "images"
+		},
+		{
+			"binding": "TRANSFERS_BUCKET",
+			"bucket_name": "transfers"
 		}
 	],
 	"routes": [

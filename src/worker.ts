@@ -11,8 +11,9 @@ import { cacheEntryIcon, siteIconAdmin, siteIconFile } from "./site-icons";
 import type { Category, Entry, EntryChanges, NavigationPayload, Reminder, ReminderMode, Subcategory, SubscriptionListPayload, Visibility } from "./shared";
 import { normalizeTags, storedTags } from "./tags";
 import { assistantAvailable, chatWithAssistant, type AssistantEnv } from "./assistant";
+import { cleanupTransfers, transferAdmin, transferPage, transferShare, type TransferEnv } from "./file-transfer";
 
-export interface Env extends AuthConfig, AssistantEnv {
+export interface Env extends AuthConfig, AssistantEnv, TransferEnv {
   IMAGES_BUCKET?: ImageBucket;
   DB: D1Database;
   ASSETS: Fetcher;
@@ -473,13 +474,19 @@ export default {
     if (url.pathname === "/api/admin/images" || url.pathname.startsWith("/api/admin/images/")) return imageAdmin(request, env);
     if (["/admin/images", "/admin/images/", "/admin/images/index.html"].includes(url.pathname)) return imagePage(request, env);
     if (url.pathname === "/images" || url.pathname.startsWith("/images/")) return imageShare(request, env);
+    if (url.pathname === "/api/admin/files" || url.pathname.startsWith("/api/admin/files/")) return transferAdmin(request, env);
+    if (["/admin/files", "/admin/files/", "/admin/files/index.html"].includes(url.pathname)) return transferPage(request, env);
+    if (url.pathname === "/files" || url.pathname.startsWith("/files/")) return transferShare(request, env);
     if (url.pathname === "/admin/textdisk" || url.pathname === "/admin/textdisk/" || url.pathname === "/admin/textdisk/index.html") return textdiskAdmin(request, env);
     if (url.pathname === "/textdisk" || url.pathname.startsWith("/textdisk/")) return textdiskShare(request, env);
     if (url.pathname.startsWith("/api/")) return api(request, env, url.pathname, ctx);
     return env.ASSETS.fetch(request);
   },
   async scheduled(controller: ScheduledController, env: Env): Promise<void> {
-    const result = await sendScheduledReminderEmail(env, controller.scheduledTime);
-    console.log("scheduled reminder email", JSON.stringify(result));
+    const reminder = sendScheduledReminderEmail(env, controller.scheduledTime)
+      .then((result) => console.log("scheduled reminder email", JSON.stringify(result)));
+    const cleanup = cleanupTransfers(env, controller.scheduledTime)
+      .catch(() => console.warn("File transfer scheduled cleanup failed"));
+    await Promise.all([reminder, cleanup]);
   },
 } satisfies ExportedHandler<Env>;
