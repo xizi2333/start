@@ -96,7 +96,7 @@
 
 ### Resend 邮件
 
-Worker 的 Cron 配置为 `0 12 * * *`。Cloudflare Cron 使用 UTC，对应北京时间每天 `20:00`。
+签到和订阅邮件使用 `0 12 * * *`，对应北京时间每天 `20:00`。VPS 监控使用 `* * * * *`，按触发器各自运行。
 
 - 当天没有待签到或订阅到期提醒时，不发送邮件。
 - 有任一类提醒时，只发送一封汇总邮件。
@@ -122,6 +122,14 @@ Resend 发件域名的 DNS 记录按 Resend 控制台说明添加到 Cloudflare�
 - **发送与去重**：若支持多个账户，每人只收到属于自己的签到汇总。确认是否沿用当前发送时间，并将发送去重从按日期调整为按账户和日期。
 - **发信服务**：少量邀请用户可试用 Cloudflare Email Sending，Workers 免费计划仅能发往已验证的地址，每个收件人需点一次 Cloudflare 的验证链接，同一账户的目的地址上限为 200 个。若开放自助注册或频繁换绑邮箱，优先评估保留 Resend，也可比较支持向未验证地址发送的 Workers 付费计划。[Cloudflare 收件地址验证](https://developers.cloudflare.com/email-service/configuration/destination-addresses/) · [Cloudflare 限额](https://developers.cloudflare.com/email-service/platform/limits/) · [Cloudflare 定价](https://developers.cloudflare.com/email-service/platform/pricing/) · [Resend 定价](https://resend.com/pricing)
 - **切换条件**：如果决定迁移，先确认实际收件箱能收到邮件，并验证定时发送、失败重试及重复发送保护，再切换正式发送渠道。
+
+## VPS 库存与价格提醒
+
+- 登录管理页后打开「提醒中心 → VPS 监控」，选择商家或输入套餐名称，在搜索结果中多选要关注的套餐。首次使用时列表为空。
+- 启用后默认发补货提醒，可按套餐开启涨价提醒。管理员邮箱或 Resend 尚未配置时，可先暂停保存。邮件使用提醒中心的现有收件邮箱。
+- Worker 每分钟续读 [StockPing](https://meowvps.com/tools/stock/) 的补货事件。同一次检查发现的变化合并发送，首次启用时已有库存作为基线。已开启涨价提醒的套餐每 15 分钟进入检查队列，每轮最多检查 4 项，仅比较相同币种和计费周期的有效报价。
+- 上游异常时管理页显示错误并保留已确认状态。邮件临时失败会重试，超过发送方幂等窗口时停止自动重试。
+- 上线前用下方的远程迁移命令应用 `0015_vps_stock.sql`，再由现有 Git 流程部署。继续使用现有 D1 和 Resend 配置。
 
 ## 订阅到期提醒
 
@@ -184,6 +192,7 @@ npx.cmd wrangler d1 migrations apply start --remote
 | `0012_site_icons.sql` | 自动站点图标标记、内容去重和域名缓存 |
 | `0013_entry_tags.sql` | 站点标签，已有站点默认无标签 |
 | `0014_file_transfers.sql` | 文件传输记录和已确认分片 |
+| `0015_vps_stock.sql` | VPS 关注套餐、补货游标和邮件发送记录 |
 
 功能共用一个 D1，但数据表按用途分开：导航使用 `categories`、`subcategories`、`entries`；认证使用 `admin_sessions` 和 `login_attempts`；邮件使用 `reminder_settings` 和 `reminder_email_deliveries`；订阅使用 `subscriptions`；文本云盘使用 `textdisk_files`；访客留言使用 `visitor_feedback` 和 `feedback_rate_limits`。
 
@@ -244,7 +253,7 @@ node .\node_modules\wrangler\bin\wrangler.js d1 migrations list start --remote
 node .\node_modules\wrangler\bin\wrangler.js d1 migrations apply start --remote
 ```
 
-目标 D1 应包含 `migrations/` 中的全部迁移，当前版本要求包含 `0013_entry_tags.sql`。
+目标 D1 应包含 `migrations/` 中的全部迁移，当前版本要求包含 `0015_vps_stock.sql`。
 
 ### 3. 配置 Secrets
 

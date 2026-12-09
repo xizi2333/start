@@ -1,0 +1,259 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createSession } from "../src/auth";
+import { runVpsStock, VPS_STOCK_CRON } from "../src/vps-stock";
+import type { VpsStockOverview } from "../src/shared";
+import worker, { type Env } from "../src/worker";
+
+const sqliteModule = "node:sqlite", fsModule = "node:fs";
+const { DatabaseSync } = await import(sqliteModule).catch(() => ({ DatabaseSync: null }));
+const { readFileSync, readdirSync } = await import(fsModule);
+const at = Date.parse("2026-12-08T10:00:00Z");
+const root = "/api/admin/vps-stock";
+const planId = "yunyoo:13:洛杉矶 C.Std.T - Basic";
+const anotherId = "cloudsilk:9";
+
+type Args = (string | number | null)[];
+type EventRow = { id: string; seq: number; type: "restock" | "soldout"; ts: string; product: ReturnType<typeof product> };
+function product(id: string, checkedAt: number, amount = 19.99, cycle = "month", currency = "CNY") {
+  return {
+    id, merchant: id.split(":")[0], merchant_name: "测试商家", name: "测试 <套餐> " + id,
+    url: "https://vendor.example/product", status: "sold_out", last_checked: new Date(checkedAt).toISOString(),
+    price: { amount, currency, cycle },
+  };
+}
+function event(id: string, seq: number, type: EventRow["type"], time: number): EventRow {
+  return { id, seq, type, ts: new Date(time).toISOString(), product: product(id, time) };
+}
+
+const openDatabases: { close(): void }[] = [];
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  while (openDatabases.length) openDatabases.pop()!.close();
+});
+
+async function setup() {
+  vi.setSystemTime(at);
+  const sql = new DatabaseSync(":memory:");
+  openDatabases.push(sql);
+  for (const file of readdirSync("migrations").filter((item: string) => item.endsWith(".sql")).sort()) {
+    sql.exec(readFileSync("migrations/" + file, "utf8"));
+  }
+  sql.exec("INSERT INTO reminder_settings VALUES (1, 'admin@example.com', 0)");
+  let failSentWrite = false;
+  let failCursorWrite = false;
+  const DB = {
+    prepare(query: string) {
+      let values: Args = [];
+      return {
+        bind(...args: Args) { values = args; return this; },
+        async first() { return sql.prepare(query).get(...values) ?? null; },
+        async all() { return { results: sql.prepare(query).all(...values) }; },
+        async run() {
+          if (failSentWrite && query.includes("SET status = 'sent'")) throw new Error("Simulated D1 write failure");
+          if (failCursorWrite && query.includes("SET cursor = ?, checked_at = ?")) throw new Error("Simulated cursor commit failure");
+          const result = sql.prepare(query).run(...values);
+          return { meta: { changes: result.changes } };
+        },
+      };
+    },
+    async batch(statements: D1PreparedStatement[]) {
+      sql.exec("BEGIN");
+      try {
+        const results = [];
+        for (const statement of statements) results.push(await statement.run());
+        sql.exec("COMMIT");
+        return results;
+      } catch (caught) {
+        sql.exec("ROLLBACK");
+        throw caught;
+      }
+    },
+  } as unknown as D1Database;
+  const env = { DB, SESSION_TOKEN_PEPPER: "test-session", RESEND_API_KEY: "fake-key", RESEND_FROM_EMAIL: "sender@example.com" } as Env;
+  const cookie = (await createSession(env)).cookie.split(";")[0];
+  const products = new Map([planId, anotherId].map((id) => [id, product(id, at)]));
+  const upstream = { latest: 12, events: [] as EventRow[], rejectEvents: false, rejectProduct: false, resendStatus: 200, resendRetryAfter: "", requests: [] as URL[] };
+  const messages: { key: string | null; body: string }[] = [];
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    upstream.requests.push(url);
+    if (url.hostname === "api.resend.com") {
+      messages.push({ key: new Headers(init?.headers).get("idempotency-key"), body: String(init?.body) });
+      return Response.json({ id: "resend-id" }, { status: upstream.resendStatus, headers: { "retry-after": upstream.resendRetryAfter } });
+    }
+    if (url.pathname === "/v1/events") {
+      if (upstream.rejectEvents) return new Response("", { status: 503 });
+      const since = url.searchParams.get("since");
+      return Response.json({ next: upstream.latest, events: since === null ? [] : upstream.events.filter((item) => item.seq > Number(since)) });
+    }
+    if (url.pathname.startsWith("/v1/products/")) {
+      if (upstream.rejectProduct) return new Response("", { status: 403 });
+      const value = products.get(decodeURIComponent(url.pathname.slice("/v1/products/".length)));
+      return value ? Response.json(value) : new Response("", { status: 404 });
+    }
+    if (url.pathname === "/v1/merchants") return Response.json({ merchants: [{ id: "yunyoo", name: "云悠" }] });
+    if (url.pathname === "/v1/products") return Response.json({ products: Array.from(products.values()) });
+    throw new Error("Unexpected upstream request");
+  });
+  vi.stubGlobal("fetch", fetcher);
+  function call(path = root, method = "GET", payload?: unknown, auth = true, origin = "https://site.example") {
+    return worker.fetch(new Request("https://site.example" + path, {
+      method, headers: { origin, ...(auth ? { cookie } : {}) },
+      body: payload === undefined ? undefined : JSON.stringify(payload),
+    }), env, {} as ExecutionContext);
+  }
+  const add = (ids = [planId], active = true) => call(root + "/watches", "POST", { productIds: ids, active });
+  const update = (id: string, active: boolean, priceAlert: boolean) => call(root + "/watches/" + encodeURIComponent(id), "PUT", { active, priceAlert });
+  const list = async () => (await (await call()).json()) as VpsStockOverview;
+  const run = (time: number) => runVpsStock(env, time, fetcher);
+  return { sql, env, upstream, messages, products, fetcher, call, add, update, list, run,
+    disableSentWrite: (value: boolean) => { failSentWrite = value; },
+    disableCursorWrite: (value: boolean) => { failCursorWrite = value; },
+  };
+}
+
+describe.skipIf(!DatabaseSync)("VPS 监控 API 和 D1", () => {
+  it("要求管理员权限和同源写入，支持商家查询、多个套餐和幂等添加", async () => {
+    const test = await setup();
+    expect((await test.call(root, "GET", undefined, false)).status).toBe(401);
+    expect((await test.call(root + "/watches", "POST", { productIds: [planId], active: true }, true, "https://other.example")).status).toBe(403);
+    expect((await (await test.call(root + "/merchants")).json()).merchants).toHaveLength(1);
+    expect((await (await test.call(root + "/products?q=basic")).json()).products).toHaveLength(2);
+    expect((await test.add([planId, planId, anotherId])).status).toBe(201);
+    expect((await test.add([planId])).status).toBe(201);
+    expect((await test.list()).watches).toHaveLength(2);
+    expect((await test.list()).watches.every((watch) => watch.active && !watch.priceAlert)).toBe(true);
+    expect(test.messages).toHaveLength(0);
+    expect(test.sql.prepare("SELECT cursor FROM vps_stock_state").get().cursor).toBe(12);
+  });
+
+  it("邮箱未配置可先暂停，恢复时使用新游标并停止发送停用期间的事件", async () => {
+    const test = await setup();
+    test.sql.exec("DELETE FROM reminder_settings");
+    expect((await test.add()).status).toBe(409);
+    expect((await test.add([planId], false)).status).toBe(201);
+    expect((await test.update(planId, true, false)).status).toBe(409);
+    test.sql.exec("INSERT INTO reminder_settings VALUES (1,'admin@example.com',0)");
+    test.upstream.latest = 15;
+    test.upstream.events = [event(planId, 15, "restock", at - 3_000)];
+    expect((await test.update(planId, true, false)).status).toBe(200);
+    await test.run(at + 60_000);
+    expect(test.messages).toHaveLength(0);
+    expect(test.sql.prepare("SELECT cursor FROM vps_stock_state").get().cursor).toBe(15);
+    expect((await test.call(root + "/watches/" + encodeURIComponent(planId), "DELETE")).status).toBe(200);
+    expect((await test.list()).watches).toHaveLength(0);
+  });
+
+  it("合并同轮邮件，短暂补货仍提醒，事件类型决定库存，重跑不重复", async () => {
+    const test = await setup();
+    await test.add([planId, anotherId]);
+    test.upstream.latest = 15;
+    test.upstream.events = [
+      event(planId, 13, "restock", at + 1_000), event(planId, 14, "soldout", at + 2_000),
+      event(anotherId, 15, "restock", at + 3_000),
+    ];
+    await test.run(at + 60_000);
+    await test.run(at + 61_000);
+    expect(test.messages).toHaveLength(1);
+    const mail = JSON.parse(test.messages[0].body);
+    expect(mail.to).toEqual(["admin@example.com"]);
+    expect(mail.subject).toContain("2 项");
+    expect(mail.html).toContain("&lt;套餐&gt;");
+    const stocks = (await test.list()).watches;
+    expect(stocks.find((row) => row.id === planId)?.status).toBe("sold_out");
+    expect(stocks.find((row) => row.id === anotherId)?.status).toBe("in_stock");
+    expect(stocks.every((row) => row.delivery?.status === "sent")).toBe(true);
+  });
+
+  it("上游故障或 D1 提交失败保留游标，恢复后补读", async () => {
+    const test = await setup();
+    await test.add();
+    test.upstream.latest = 13;
+    test.upstream.events = [event(planId, 13, "restock", at + 1_000)];
+    test.upstream.rejectEvents = true;
+    await test.run(at + 60_000);
+    expect((await test.list()).eventError).toContain("503");
+    test.upstream.rejectEvents = false;
+    test.disableCursorWrite(true);
+    await expect(test.run(at + 120_000)).rejects.toThrow("Simulated cursor commit failure");
+    expect(test.sql.prepare("SELECT cursor FROM vps_stock_state").get().cursor).toBe(12);
+    expect(test.sql.prepare("SELECT count(*) AS count FROM vps_stock_notifications").get().count).toBe(0);
+    test.disableCursorWrite(false);
+    await test.run(at + 180_000);
+    expect((await test.list()).eventError).toBeNull();
+    expect(test.messages).toHaveLength(1);
+  });
+
+  it("涨价需要同币种同账期的报价，旧快照、降价和缺失数据不发信", async () => {
+    const test = await setup();
+    await test.add();
+    expect((await test.update(planId, true, true)).status).toBe(200);
+    const interval = 15 * 60_000;
+    test.products.set(planId, product(planId, at + interval, 18));
+    await test.run(at + interval);
+    test.products.set(planId, product(planId, at + 2 * interval, 26, "year"));
+    await test.run(at + 2 * interval);
+    test.products.set(planId, product(planId, at, 90, "year"));
+    await test.run(at + 3 * interval);
+    expect((await test.list()).watches[0].priceError).toContain("过旧");
+    expect((await test.list()).watches[0].price?.amount).toBe(26);
+    test.upstream.rejectProduct = true;
+    await test.run(at + 4 * interval);
+    expect((await test.list()).watches[0].priceError).toContain("403");
+    expect(test.messages).toHaveLength(0);
+    test.upstream.rejectProduct = false;
+    test.products.set(planId, product(planId, at + 5 * interval, 35, "year"));
+    await test.run(at + 5 * interval);
+    expect(test.messages).toHaveLength(1);
+    expect(JSON.parse(test.messages[0].body).text).toContain("CNY 26 / 年 → CNY 35 / 年");
+  });
+
+  it("并发轮询和 Resend 成功后 D1 写回失败使用相同邮件和幂等键", async () => {
+    const test = await setup();
+    await test.add();
+    test.upstream.latest = 13;
+    test.upstream.events = [event(planId, 13, "restock", at + 1_000)];
+    test.disableSentWrite(true);
+    const both = await Promise.allSettled([test.run(at + 60_000), test.run(at + 60_000)]);
+    expect(both.filter((result) => result.status === "rejected")).toHaveLength(1);
+    expect(test.messages).toHaveLength(1);
+    expect((await test.list()).watches[0].delivery?.status).toBe("pending");
+    test.disableSentWrite(false);
+    test.sql.exec("UPDATE reminder_settings SET admin_email = 'new@example.com'");
+    await test.run(at + 120_000);
+    expect(test.messages).toHaveLength(2);
+    expect(test.messages[1]).toEqual(test.messages[0]);
+    expect((await test.list()).watches[0].delivery?.status).toBe("sent");
+  });
+
+  it("尊重限流时间，并在 24 小时安全窗口后停止尝试", async () => {
+    const test = await setup();
+    await test.add();
+    test.upstream.latest = 13;
+    test.upstream.events = [event(planId, 13, "restock", at + 1_000)];
+    test.upstream.resendStatus = 429;
+    test.upstream.resendRetryAfter = "180";
+    await test.run(at + 60_000);
+    await test.run(at + 120_000);
+    expect(test.messages).toHaveLength(1);
+    await test.run(at + 240_000);
+    expect(test.messages).toHaveLength(2);
+    expect(test.messages[1]).toEqual(test.messages[0]);
+    await test.run(at + 24 * 60 * 60_000 + 60_000);
+    expect(test.messages).toHaveLength(2);
+    expect((await test.list()).watches[0].delivery?.status).toBe("failed");
+  });
+
+  it("按 Cron 表达式分别调用监控和每日任务", async () => {
+    const test = await setup();
+    await test.add();
+    test.upstream.requests.length = 0;
+    const run = (cron: string) => worker.scheduled({ cron, scheduledTime: at } as ScheduledController, test.env);
+    await run(VPS_STOCK_CRON);
+    expect(test.upstream.requests.map((url) => url.pathname)).toEqual(["/v1/events"]);
+    test.upstream.requests.length = 0;
+    await run("0 12 * * *");
+    expect(test.upstream.requests).toHaveLength(0);
+  });
+});

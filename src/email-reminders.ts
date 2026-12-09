@@ -2,7 +2,7 @@ import type { ReminderSettings } from "./shared";
 import { buildSubscriptionReminderUpdates, loadDueSubscriptionReminders, type DueSubscriptionReminder } from "./subscription-reminders";
 
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1_000;
-const RESEND_EMAIL_ENDPOINT = "https://api.resend.com/emails";
+export const RESEND_EMAIL_ENDPOINT = "https://api.resend.com/emails";
 
 export interface ReminderEmailEnv {
   DB: D1Database;
@@ -69,7 +69,7 @@ export function beijingDateKey(timestamp: number): string {
   return new Date(timestamp + BEIJING_OFFSET_MS).toISOString().slice(0, 10);
 }
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value.replace(/[&<>'"]/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[character]!);
 }
 

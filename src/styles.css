@@ -535,6 +535,16 @@ p { color: var(--text-2); }
 .subscription-status.is-inactive { color: var(--muted); background: var(--raised); }
 .subscription-item-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 10px; border-top: 1px dashed var(--border); }
 .subscription-item-actions .control-button, .subscription-item-actions .danger-control { min-height: 30px; padding: 0 11px; font-size: 12px; }
+.vps-stock-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.vps-stock-search { margin: 14px 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+.vps-stock-results { display: grid; max-height: 240px; overflow: auto; gap: 4px; }
+.vps-stock-option { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; padding: 6px; border-radius: var(--radius); }
+.vps-stock-option:hover { background: var(--surface-2); }
+.vps-stock-option small { display: block; color: var(--muted); }
+.vps-stock-option input, .vps-stock-checkbox input { width: auto; min-height: 0; margin: 3px 0; }
+.vps-stock-checkbox { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.vps-stock-error, .subscription-item-main .vps-stock-error { color: var(--danger); white-space: normal; overflow-wrap: anywhere; font-size: 12px; }
+#vps-stock-panel [hidden] { display: none; }
 .renewal-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); color: var(--text-2); font-size: 12px; font-weight: 700; }
 .renewal-tools .control-button { min-height: 30px; padding: 0 11px; font-size: 12px; }
 .renewal-tools p { flex-basis: 100%; margin: 2px 0 0; }

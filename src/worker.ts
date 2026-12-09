@@ -12,6 +12,7 @@ import type { Category, Entry, EntryChanges, NavigationPayload, Reminder, Remind
 import { normalizeTags, storedTags } from "./tags";
 import { assistantAvailable, chatWithAssistant, type AssistantEnv } from "./assistant";
 import { cleanupTransfers, transferAdmin, transferPage, transferShare, type TransferEnv } from "./file-transfer";
+import { runVpsStock, VPS_STOCK_CRON, vpsStockAdmin } from "./vps-stock";
 
 export interface Env extends AuthConfig, AssistantEnv, TransferEnv {
   IMAGES_BUCKET?: ImageBucket;
@@ -358,6 +359,7 @@ async function adminApi(request: Request, env: Env, path: string, ctx: Execution
   }
   if (path === "/api/admin/reminder-settings" && request.method === "GET") return json(await loadReminderSettings(env));
   if (path === "/api/admin/reminder-settings" && request.method === "PUT") return updateReminderSettings(env, (await body(request)) ?? {});
+  if (path === "/api/admin/vps-stock" || path.startsWith("/api/admin/vps-stock/")) return vpsStockAdmin(request, env, path);
   if (path === "/api/admin/subscriptions" && request.method === "GET") {
     try {
       const payload: SubscriptionListPayload = { subscriptions: await loadSubscriptions(env), storageReady: true };
@@ -483,6 +485,11 @@ export default {
     return env.ASSETS.fetch(request);
   },
   async scheduled(controller: ScheduledController, env: Env): Promise<void> {
+    if (controller.cron === VPS_STOCK_CRON) {
+      await runVpsStock(env);
+      return;
+    }
+    if (controller.cron !== "0 12 * * *") return;
     const reminder = sendScheduledReminderEmail(env, controller.scheduledTime)
       .then((result) => console.log("scheduled reminder email", JSON.stringify(result)));
     const cleanup = cleanupTransfers(env, controller.scheduledTime)

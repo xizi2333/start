@@ -15,9 +15,10 @@ import type { Category, Entry, EntryChanges, NavigationPayload, Reminder, Remind
 const app = document.querySelector<HTMLElement>("#app")!;
 let assistant: ReturnType<typeof import("./assistant-client").mountAssistant> | undefined;
 let transferUi: typeof import("./bookmark-ui") | undefined;
+let vpsStockUi: typeof import("./vps-stock-client") | undefined;
 let entryPreviewUrl:string|undefined;
 
-type Modal = "transfer" | "feedback" | "feedback-approve" | "batch" | "category" | "entry" | "subcategory" | "reminders" | "reminder-settings" | "reminder-hub" | "subscriptions" | "subscription" | null;
+type Modal = "transfer" | "feedback" | "feedback-approve" | "batch" | "category" | "entry" | "subcategory" | "reminders" | "reminder-settings" | "reminder-hub" | "subscriptions" | "subscription" | "vps-stock" | null;
 const searchEngines = {
   internal: { label: "站内", url: "" },
   google: { label: "谷歌", url: "https://www.google.com/search?q=" },
@@ -81,7 +82,7 @@ let modalFormSnapshot = "";
 let modalReturnFocus: { action: string; id?: string } | null = null;
 
 function formSnapshot(): string {
-  const form = app.querySelector<HTMLFormElement>(".modal-card form");
+  const form = app.querySelector<HTMLFormElement>(".modal-card form:not([data-search-form])");
   return form ? JSON.stringify([...new FormData(form)]) : "";
 }
 
@@ -538,6 +539,11 @@ function reminderHubModal(): string {
       <div class="reminder-hub-copy"><strong>提醒邮箱</strong><p>${escape(emailSummary)}</p></div>
       ${actionButton("设置邮箱", "open-reminder-settings", undefined, "", "primary-button compact")}
     </article>
+    <article class="reminder-hub-item">
+      <span class="reminder-icon" aria-hidden="true">☁</span>
+      <div class="reminder-hub-copy"><strong>VPS 监控</strong><p>套餐补货和涨价邮件提醒</p></div>
+      ${actionButton("管理监控", "open-vps-stock", undefined, "", "primary-button compact")}
+    </article>
   </div>`);
 }
 
@@ -628,6 +634,7 @@ function modal(): string {
   if (state.modal === "reminders") return remindersModal();
   if (state.modal === "reminder-settings") return reminderSettingsModal();
   if (state.modal === "reminder-hub") return reminderHubModal();
+  if (state.modal === "vps-stock") return modalShell("VPS 监控", '<div id="vps-stock-panel"></div>');
   if (state.modal === "subscriptions") return subscriptionsModal();
   if (state.modal === "subscription") return subscriptionForm();
   return "";
@@ -1419,6 +1426,8 @@ function bindFeedbackApproval() {
 
 function bindAdminEvents() {
   transferUi?.bindTransfer(api, async () => { state.modal = null; selectedEntries.clear(); await renderAdmin(); notice("导航数据已导入。"); });
+  const stockPanel = app.querySelector<HTMLElement>("#vps-stock-panel");
+  if (stockPanel) vpsStockUi?.mountVpsStock(stockPanel);
   bindFeedbackApproval();
   bindBatchEvents();
   app.querySelector<HTMLInputElement>("#entry-url")?.addEventListener("input", refreshDuplicateHint);
@@ -1526,6 +1535,13 @@ function bindAdminEvents() {
 
 async function handleAdminAction(node: HTMLButtonElement) {
   const action = node.dataset.action ?? "";
+  if (action === "open-vps-stock") {
+    if (!beginMutation(node, "加载中…")) return;
+    try { vpsStockUi ??= await import("./vps-stock-client"); state.modal = "vps-stock"; renderAdminView(); }
+    catch (caught) { notice(messageOf(caught), "error"); }
+    finally { endMutation(node); }
+    return;
+  }
   if (action === "retry-reminders") {
     if (!beginMutation(node, "加载中…")) return;
     try { await loadReminderData(); } finally { endMutation(node); }

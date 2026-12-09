@@ -75,6 +75,45 @@ export interface ReminderSettings {
   lastDelivery?: { sentAt: number; reminderCount: number } | null;
 }
 
+export type VpsStockStatus = "in_stock" | "sold_out" | "preorder" | "unknown";
+
+export interface VpsPrice {
+  amount: number;
+  currency: string;
+  cycle: string;
+}
+
+export interface VpsProduct {
+  id: string;
+  merchant: string;
+  name: string;
+  url: string | null;
+  status: VpsStockStatus;
+  price: VpsPrice | null;
+  checkedAt: number | null;
+}
+
+export interface VpsWatch extends VpsProduct {
+  active: boolean;
+  priceAlert: boolean;
+  priceError: string | null;
+  stockCheckedAt: number | null;
+  delivery: { status: "pending" | "sent" | "failed"; at: number; error: string | null } | null;
+}
+
+export interface VpsStockOverview {
+  watches: VpsWatch[];
+  storageReady: boolean;
+  emailReady: boolean;
+  lastEventCheck: number | null;
+  eventError: string | null;
+}
+
+export const VPS_PRICE_CYCLES: Readonly<Record<string, string>> = {
+  hour: "小时", month: "月", quarter: "季", semiannual: "半年", year: "年",
+  biennial: "两年", triennial: "三年", onetime: "一次性",
+};
+
 export interface Subscription {
   id: number;
   name: string;
