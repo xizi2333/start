@@ -114,6 +114,8 @@ export const VPS_PRICE_CYCLES: Readonly<Record<string, string>> = {
   biennial: "两年", triennial: "三年", onetime: "一次性",
 };
 
+export const VPS_SEARCH_CYCLES: readonly string[] = ["month", "quarter", "semiannual", "year"];
+
 export interface Subscription {
   id: number;
   name: string;

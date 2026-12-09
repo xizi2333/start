@@ -1,5 +1,5 @@
 import { api } from "./api";
-import { VPS_PRICE_CYCLES, type VpsPrice, type VpsProduct, type VpsStockOverview, type VpsStockStatus, type VpsWatch } from "./shared";
+import { VPS_PRICE_CYCLES, VPS_SEARCH_CYCLES, type VpsPrice, type VpsProduct, type VpsStockOverview, type VpsStockStatus, type VpsWatch } from "./shared";
 
 const endpoint = "/api/admin/vps-stock";
 const stockLabels: Record<VpsStockStatus, string> = { in_stock: "有货", sold_out: "售罄", preorder: "可预订", unknown: "库存未知" };
@@ -46,8 +46,11 @@ export function mountVpsStock(root: HTMLElement) {
     <form data-search-form class="stack-form vps-stock-search">
       <div class="form-two">
         <label>商家<select name="merchant"><option value="">请选择商家</option></select></label>
-        <label>套餐搜索<input name="query" type="search" maxlength="120" placeholder="输入名称可搜索全部商家" /></label>
+        <label>计费周期<select name="cycle"><option value="">全部周期</option>
+          ${VPS_SEARCH_CYCLES.map((cycle) => `<option value="${cycle}">${VPS_PRICE_CYCLES[cycle]}付</option>`).join("")}
+        </select></label>
       </div>
+      <label>套餐搜索<input name="query" type="search" maxlength="120" placeholder="输入名称可搜索全部商家" /></label>
       <div class="form-actions"><button type="submit" class="secondary-button" disabled>查找套餐</button></div>
       <p data-vps-search-status class="form-hint" role="status" hidden></p>
       <div class="vps-stock-results" data-vps-results hidden></div>
@@ -64,7 +67,8 @@ export function mountVpsStock(root: HTMLElement) {
   const list = get("[data-vps-watches]");
   const selection = get("[data-vps-selection]");
   const add = get<HTMLButtonElement>("[data-vps-add]");
-  const merchant = get<HTMLSelectElement>("select");
+  const merchant = get<HTMLSelectElement>('select[name="merchant"]');
+  const cycle = get<HTMLSelectElement>('select[name="cycle"]');
   const query = get<HTMLInputElement>('input[name="query"]');
   const search = get<HTMLButtonElement>('button[type="submit"]');
   const searchStatus = get("[data-vps-search-status]");
@@ -145,12 +149,13 @@ export function mountVpsStock(root: HTMLElement) {
     const filters = new URLSearchParams();
     if (merchant.value) filters.set("merchant", merchant.value);
     if (keyword) filters.set("q", keyword);
+    if (cycle.value) filters.set("cycle", cycle.value);
     void act(search, async () => {
       const found = await api<{ products: VpsProduct[]; truncated: boolean }>(endpoint + "/products?" + filters);
       products = found.products;
       searchStatus.hidden = false;
-      searchStatus.textContent = found.truncated ? "结果较多，请缩小搜索范围。"
-        : products.length ? "找到 " + products.length + " 个套餐" : "没有匹配的套餐。";
+      searchStatus.textContent = found.truncated ? `按原币标价升序显示前 ${products.length} 个套餐`
+        : products.length ? `找到 ${products.length} 个套餐 · 按原币标价升序` : "没有匹配的套餐。";
       renderResults();
     });
   });

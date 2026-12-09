@@ -1,5 +1,5 @@
 import { escapeHtml, loadReminderSettings, RESEND_EMAIL_ENDPOINT, type ReminderEmailEnv } from "./email-reminders";
-import { VPS_PRICE_CYCLES, type VpsPrice, type VpsProduct, type VpsStockOverview, type VpsStockStatus, type VpsWatch } from "./shared";
+import { VPS_PRICE_CYCLES, VPS_SEARCH_CYCLES, type VpsPrice, type VpsProduct, type VpsStockOverview, type VpsStockStatus, type VpsWatch } from "./shared";
 import { findStockProducts, getStockMerchants, getStockProduct, readStockEvents, stockFresh, stockObject, StockPingError, validStockId, type StockFetcher } from "./vps-stock-source";
 
 const pathPrefix = "/api/admin/vps-stock";
@@ -178,10 +178,12 @@ export async function vpsStockAdmin(request: Request, env: ReminderEmailEnv, pat
         const params = new URL(request.url).searchParams;
         const merchant = params.get("merchant")?.trim() ?? "";
         const query = params.get("q")?.trim() ?? "";
+        const cycle = params.get("cycle")?.trim() ?? "";
         if ((!merchant && !query) || merchant.length > 80 || merchant.includes(",") || query.length > 120) {
           return errorReply("请选择商家或输入套餐搜索词。", 400);
         }
-        return reply(await findStockProducts(merchant, query, fetcher));
+        if (cycle && !VPS_SEARCH_CYCLES.includes(cycle)) return errorReply("请选择有效的计费周期。", 400);
+        return reply(await findStockProducts(merchant, query, cycle, fetcher));
       }
     }
     if (path === pathPrefix + "/watches" && request.method === "POST") return await addWatches(request, env, fetcher);

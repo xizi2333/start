@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSession } from "../src/auth";
 import { runVpsStock, VPS_STOCK_CRON } from "../src/vps-stock";
-import type { VpsStockOverview } from "../src/shared";
+import type { VpsPrice, VpsStockOverview } from "../src/shared";
 import worker, { type Env } from "../src/worker";
 
 const sqliteModule = "node:sqlite", fsModule = "node:fs";
@@ -18,7 +18,7 @@ function product(id: string, checkedAt: number, amount = 19.99, cycle = "month",
   return {
     id, merchant: id.split(":")[0], merchant_name: "测试商家", name: "测试 <套餐> " + id,
     url: "https://vendor.example/product", status: "sold_out", last_checked: new Date(checkedAt).toISOString(),
-    price: { amount, currency, cycle },
+    price: { amount, currency, cycle } as VpsPrice | null,
   };
 }
 function event(id: string, seq: number, type: EventRow["type"], time: number): EventRow {
@@ -126,6 +126,48 @@ describe.skipIf(!DatabaseSync)("VPS 监控 API 和 D1", () => {
     expect((await test.list()).watches.every((watch) => watch.active && !watch.priceAlert)).toBe(true);
     expect(test.messages).toHaveLength(0);
     expect(test.sql.prepare("SELECT cursor FROM vps_stock_state").get().cursor).toBe(12);
+  });
+
+  it("按选定的计费周期筛选套餐，保留商家和关键词搜索", async () => {
+    const test = await setup();
+    const cycles = ["month", "quarter", "semiannual", "year"];
+    test.products.clear();
+    for (const cycle of cycles) {
+      const id = "cloudsilk:" + cycle;
+      test.products.set(id, product(id, at, 20, cycle));
+    }
+    for (const cycle of cycles) {
+      const response = await test.call(root + "/products?merchant=cloudsilk&q=basic&cycle=" + cycle);
+      expect(response.status).toBe(200);
+      const { products, truncated } = await response.json();
+      expect(products.map((item: { id: string }) => item.id)).toEqual(["cloudsilk:" + cycle]);
+      expect(truncated).toBe(false);
+      const upstream = test.upstream.requests.at(-1)!;
+      expect(upstream.searchParams.get("merchant")).toBe("cloudsilk");
+      expect(upstream.searchParams.get("q")).toBe("basic");
+    }
+    expect((await test.call(root + "/products?q=basic&cycle=invalid")).status).toBe(400);
+    expect((await test.call(root + "/products?cycle=year")).status).toBe(400);
+  });
+
+  it("先按标价排序再截取前 100 项，价格未知的套餐排末尾", async () => {
+    const test = await setup();
+    test.products.clear();
+    test.products.set("cloudsilk:unknown", { ...product("cloudsilk:unknown", at), price: null });
+    test.products.set("cloudsilk:50", product("cloudsilk:50", at, 50));
+    test.products.set("cloudsilk:2", product("cloudsilk:2", at, 2, "month", "USD"));
+    const search = async () => (await (await test.call(root + "/products?merchant=cloudsilk")).json());
+    expect((await search()).products.map((item: { id: string }) => item.id)).toEqual(["cloudsilk:2", "cloudsilk:50", "cloudsilk:unknown"]);
+    for (let amount = 200; amount > 100; amount--) {
+      const id = "cloudsilk:" + amount;
+      test.products.set(id, product(id, at, amount));
+    }
+    test.products.set("cloudsilk:1", product("cloudsilk:1", at, 1));
+    const { products, truncated } = await search();
+    expect(truncated).toBe(true);
+    expect(products).toHaveLength(100);
+    expect(products.slice(0, 3).map((item: { id: string }) => item.id)).toEqual(["cloudsilk:1", "cloudsilk:2", "cloudsilk:50"]);
+    expect(products.at(-1).price.amount).toBe(197);
   });
 
   it("邮箱未配置可先暂停，恢复时使用新游标并停止发送停用期间的事件", async () => {

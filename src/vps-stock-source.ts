@@ -101,13 +101,17 @@ export async function getStockMerchants(fetcher: StockFetcher = fetch) {
   return merchants.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function findStockProducts(merchant: string, query: string, fetcher: StockFetcher = fetch) {
+export async function findStockProducts(merchant: string, query: string, cycle: string, fetcher: StockFetcher = fetch) {
   const params = new URLSearchParams();
   if (merchant) params.set("merchant", merchant);
   if (query) params.set("q", query);
   const data = await stockJson("/v1/products?" + params, fetcher);
   if (!Array.isArray(data.products)) throw new StockPingError("StockPing 套餐列表格式无效。");
-  const products = data.products.flatMap((item) => parseProduct(item) ?? []);
+  const products = data.products.flatMap((item) => {
+    if (cycle && stockObject(stockObject(item)?.price)?.cycle !== cycle) return [];
+    return parseProduct(item) ?? [];
+  });
+  products.sort((a, b) => (a.price?.amount ?? Number.MAX_VALUE) - (b.price?.amount ?? Number.MAX_VALUE));
   return { products: products.slice(0, 100), truncated: products.length > 100 };
 }
 
