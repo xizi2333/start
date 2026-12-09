@@ -113,7 +113,7 @@ async function addWatches(request: Request, env: ReminderEmailEnv, fetcher: Stoc
     return errorReply("请选择 1–20 个套餐，并指定是否启用。", 400);
   }
   const ids = [...new Set(input.productIds as string[])];
-  if (input.active && !await emailSettings(env)) return errorReply("请先设置管理员收件邮箱并完成 Resend 配置，或暂停保存。", 409);
+  if (input.active && !await emailSettings(env)) return errorReply("请先设置管理员收件邮箱并完成 Resend 配置。", 409);
   const existing = await env.DB.prepare("SELECT product_id FROM vps_stock_watches WHERE product_id IN (SELECT value FROM json_each(?))")
     .bind(JSON.stringify(ids)).all<{ product_id: string }>();
   const existingIds = new Set(existing.results.map((row) => row.product_id));

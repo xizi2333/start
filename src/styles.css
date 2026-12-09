@@ -541,8 +541,7 @@ p { color: var(--text-2); }
 .vps-stock-option { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; padding: 6px; border-radius: var(--radius); }
 .vps-stock-option:hover { background: var(--surface-2); }
 .vps-stock-option small { display: block; color: var(--muted); }
-.vps-stock-option input, .vps-stock-checkbox input { width: auto; min-height: 0; margin: 3px 0; }
-.vps-stock-checkbox { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.vps-stock-option input { width: auto; min-height: 0; margin: 3px 0; }
 .vps-stock-error, .subscription-item-main .vps-stock-error { color: var(--danger); white-space: normal; overflow-wrap: anywhere; font-size: 12px; }
 #vps-stock-panel [hidden] { display: none; }
 .renewal-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); color: var(--text-2); font-size: 12px; font-weight: 700; }

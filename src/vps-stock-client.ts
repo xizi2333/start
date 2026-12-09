@@ -45,16 +45,15 @@ export function mountVpsStock(root: HTMLElement) {
     <p data-vps-error class="vps-stock-error" role="alert" hidden></p>
     <form data-search-form class="stack-form vps-stock-search">
       <div class="form-two">
-        <label>商家<select name="merchant"><option value="">全部商家</option></select></label>
-        <label>套餐搜索<input name="query" type="search" maxlength="120" placeholder="输入套餐名称" /></label>
+        <label>商家<select name="merchant"><option value="">请选择商家</option></select></label>
+        <label>套餐搜索<input name="query" type="search" maxlength="120" placeholder="输入名称可搜索全部商家" /></label>
       </div>
-      <div class="form-actions"><button type="submit" class="secondary-button">查找套餐</button></div>
+      <div class="form-actions"><button type="submit" class="secondary-button" disabled>查找套餐</button></div>
       <p data-vps-search-status class="form-hint" role="status" hidden></p>
       <div class="vps-stock-results" data-vps-results hidden></div>
       <div class="form-actions" data-vps-selection hidden>
         <button type="button" class="primary-button" data-vps-add></button>
         <button type="button" class="control-button" data-vps-clear>清空选择</button>
-        <label class="vps-stock-checkbox"><input type="checkbox" data-vps-pause /> 暂停保存</label>
       </div>
     </form>
     <div class="subscription-list" data-vps-watches></div>`;
@@ -65,13 +64,18 @@ export function mountVpsStock(root: HTMLElement) {
   const list = get("[data-vps-watches]");
   const selection = get("[data-vps-selection]");
   const add = get<HTMLButtonElement>("[data-vps-add]");
-  const pause = get<HTMLInputElement>("[data-vps-pause]");
   const merchant = get<HTMLSelectElement>("select");
+  const query = get<HTMLInputElement>('input[name="query"]');
+  const search = get<HTMLButtonElement>('button[type="submit"]');
   const searchStatus = get("[data-vps-search-status]");
   const selected = new Set<string>();
   let products: VpsProduct[] = [];
   let overview: VpsStockOverview | undefined;
   let busy = false;
+
+  function refreshSearchButton() {
+    search.disabled = busy || (!merchant.value && !query.value.trim());
+  }
 
   function report(message = "") {
     errors.hidden = !message;
@@ -93,17 +97,15 @@ export function mountVpsStock(root: HTMLElement) {
   function renderSelection() {
     selection.hidden = !selected.size;
     add.textContent = "添加 " + selected.size + " 个套餐";
-    add.disabled = busy || !overview?.storageReady || (!overview.emailReady && !pause.checked);
+    add.disabled = busy || !overview?.storageReady || !overview.emailReady;
   }
 
   function show(data: VpsStockOverview) {
     overview = data;
     form.hidden = !data.storageReady;
-    pause.disabled = !data.emailReady;
-    if (pause.disabled) pause.checked = true;
     const health = get("[data-vps-health]");
     health.textContent = !data.storageReady ? "请先应用数据库迁移。"
-      : !data.emailReady ? "提醒邮箱或 Resend 尚未配置。可以先暂停保存。"
+      : !data.emailReady ? "请在提醒中心设置收件邮箱并完成 Resend 配置后添加套餐。"
       : data.lastEventCheck ? "补货事件最近检查 " + timeFormat.format(data.lastEventCheck) : "补货提醒每分钟检查一次";
     list.innerHTML = data.watches.map((watch) => watchCard(watch, data.emailReady)).join("") ||
       (data.storageReady ? '<p class="reminder-settings-copy">还没有关注的套餐。</p>' : "");
@@ -119,6 +121,7 @@ export function mountVpsStock(root: HTMLElement) {
     if (busy) return;
     busy = true;
     control.disabled = true;
+    refreshSearchButton();
     report();
     renderSelection();
     try { await task(); }
@@ -126,18 +129,23 @@ export function mountVpsStock(root: HTMLElement) {
     finally {
       busy = false;
       control.disabled = false;
+      refreshSearchButton();
       renderSelection();
     }
   }
 
   const refresh = get<HTMLButtonElement>("[data-vps-refresh]");
   refresh.addEventListener("click", () => void act(refresh, async () => show(await api<VpsStockOverview>(endpoint))));
+  merchant.addEventListener("change", refreshSearchButton);
+  query.addEventListener("input", refreshSearchButton);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const button = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
-    const data = new FormData(form);
-    const filters = new URLSearchParams({ merchant: String(data.get("merchant")), q: String(data.get("query")).trim() });
-    void act(button, async () => {
+    const keyword = query.value.trim();
+    if (!merchant.value && !keyword) return;
+    const filters = new URLSearchParams();
+    if (merchant.value) filters.set("merchant", merchant.value);
+    if (keyword) filters.set("q", keyword);
+    void act(search, async () => {
       const found = await api<{ products: VpsProduct[]; truncated: boolean }>(endpoint + "/products?" + filters);
       products = found.products;
       searchStatus.hidden = false;
@@ -158,11 +166,10 @@ export function mountVpsStock(root: HTMLElement) {
     else selected.delete(input.value);
     renderSelection();
   });
-  pause.addEventListener("change", renderSelection);
   get("[data-vps-clear]").addEventListener("click", () => { selected.clear(); renderResults(); });
   add.addEventListener("click", () => void act(add, async () => {
     const data = await api<VpsStockOverview>(endpoint + "/watches", {
-      method: "POST", body: JSON.stringify({ productIds: [...selected], active: !pause.checked }),
+      method: "POST", body: JSON.stringify({ productIds: [...selected], active: true }),
     });
     selected.clear();
     show(data);
