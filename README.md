@@ -1,5 +1,7 @@
 # 个人导航
 
+[English](README.en.md) | 简体中文
+
 个人导航是一个部署在 Cloudflare Workers 上的书签与工具站。访客可以浏览公开导航、搜索站点和提交留言，管理员可以整理收藏、管理提醒并分享文件。应用使用 TypeScript 和 Vite，结构化数据保存在 Cloudflare D1，图片和传输文件保存在私有 R2 存储桶。
 
 ## 功能与入口
@@ -144,3 +146,7 @@ npm run dev:worker
 | [`migrations/`](migrations/) | D1 数据库迁移 |
 | [`tests/`](tests/) | 自动化测试 |
 | [`wrangler.jsonc`](wrangler.jsonc) | Cloudflare 绑定、域名和定时任务配置 |
+
+## 开源许可证
+
+本项目采用 [MIT License](LICENSE)。
