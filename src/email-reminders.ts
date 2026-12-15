@@ -1,4 +1,4 @@
-import type { ReminderSettings } from "./shared";
+import { ALL_REMINDER_EMAIL_TYPES, type ReminderEmailType, type ReminderRecipient, type ReminderSettings } from "./shared";
 import { buildSubscriptionReminderUpdates, loadDueSubscriptionReminders, type DueSubscriptionReminder } from "./subscription-reminders";
 
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1_000;
@@ -19,6 +19,13 @@ export interface DueEmailReminder {
 
 type DbRow = Record<string, unknown>;
 type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+interface ReminderMessage {
+  from: string;
+  to: string[];
+  subject: string;
+  html?: string;
+  text: string;
+}
 
 export type ReminderEmailResult =
   | { status: "sent"; deliveryDate: string; reminderCount: number; subscriptionReminderCount: number; messageId: string | null }
@@ -37,18 +44,21 @@ export function validReminderEmail(value: unknown): string | null {
 
 export function reminderStorageMissing(caught: unknown): boolean {
   const message = caught instanceof Error ? caught.message : String(caught);
-  return message.includes("no such table: reminder_settings") || message.includes("no such table: reminder_email_deliveries");
+  return message.includes("no such table: reminder_settings") || message.includes("no such table: reminder_email_deliveries")
+    || message.includes("no such column: recipient_preferences") || message.includes("no column named recipient_preferences");
 }
 
 export async function loadReminderSettings(env: ReminderEmailEnv): Promise<ReminderSettings> {
   try {
-    const row = await env.DB.prepare("SELECT admin_email FROM reminder_settings WHERE id = 1").first<DbRow>();
+    const row = await env.DB.prepare("SELECT admin_email, recipient_preferences FROM reminder_settings WHERE id = 1").first<DbRow>();
     const delivery = await env.DB.prepare("SELECT sent_at, reminder_count FROM reminder_email_deliveries ORDER BY sent_at DESC LIMIT 1").first<DbRow>();
     // Existing single addresses are already valid one-line lists.
     const adminEmails = row ? String(row.admin_email).split("\n").filter(Boolean) : [];
+    const preferences = JSON.parse(String(row?.recipient_preferences ?? "{}")) as Record<string, ReminderEmailType[]>;
     return {
       adminEmail: adminEmails[0] ?? null,
       adminEmails,
+      recipients: adminEmails.map((email) => ({ email, types: preferences[email.toLowerCase()] ?? ALL_REMINDER_EMAIL_TYPES })),
       deliveryConfigured: configured(env.RESEND_API_KEY) && configured(env.RESEND_FROM_EMAIL),
       storageReady: true,
       lastDelivery: delivery ? { sentAt: Number(delivery.sent_at), reminderCount: Number(delivery.reminder_count) } : null,
@@ -58,15 +68,55 @@ export async function loadReminderSettings(env: ReminderEmailEnv): Promise<Remin
     return {
       adminEmail: null,
       adminEmails: [],
+      recipients: [],
       deliveryConfigured: configured(env.RESEND_API_KEY) && configured(env.RESEND_FROM_EMAIL),
       storageReady: false,
     };
   }
 }
 
-export async function saveReminderAdminEmails(env: ReminderEmailEnv, adminEmails: string[], now = Date.now()): Promise<void> {
-  await env.DB.prepare("INSERT INTO reminder_settings (id, admin_email, updated_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET admin_email = excluded.admin_email, updated_at = excluded.updated_at")
-    .bind(adminEmails.join("\n"), now).run();
+export async function saveReminderRecipients(env: ReminderEmailEnv, recipients: ReminderRecipient[], now = Date.now()): Promise<void> {
+  const preferences = Object.fromEntries(recipients.map(({ email, types }) => [email.toLowerCase(), types]));
+  await env.DB.prepare("INSERT INTO reminder_settings (id, admin_email, updated_at, recipient_preferences) VALUES (1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET admin_email = excluded.admin_email, updated_at = excluded.updated_at, recipient_preferences = excluded.recipient_preferences")
+    .bind(recipients.map(({ email }) => email).join("\n"), now, JSON.stringify(preferences)).run();
+}
+
+export function groupReminderRecipients(recipients: ReminderRecipient[], availableTypes: ReminderEmailType[]) {
+  const groups = new Map<string, { types: ReminderEmailType[]; emails: string[] }>();
+  for (const recipient of recipients) {
+    const types = availableTypes.filter((type) => recipient.types.includes(type));
+    if (!types.length) continue;
+    const key = types.join(",");
+    const group = groups.get(key) ?? { types, emails: [] };
+    group.emails.push(recipient.email);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
+export function encodeReminderMessages(messages: ReminderMessage[]): string {
+  return JSON.stringify(messages.length === 1 ? messages[0] : messages);
+}
+
+export async function sendReminderMessages(env: ReminderEmailEnv, message: string, key: string, fetcher: Fetcher = fetch) {
+  // The persisted VPS payload determines which endpoint its retries must use.
+  return fetcher(message.startsWith("[") ? `${RESEND_EMAIL_ENDPOINT}/batch` : RESEND_EMAIL_ENDPOINT, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${env.RESEND_API_KEY}`,
+      "content-type": "application/json",
+      "idempotency-key": key,
+    },
+    body: message,
+    redirect: "manual",
+    signal: AbortSignal.timeout(8_000),
+  });
+}
+
+export async function reminderMessageId(response: Response): Promise<string | null> {
+  const result = await response.json().catch(() => null) as { id?: unknown; data?: { id?: unknown }[] } | null;
+  const id = result?.id ?? result?.data?.[0]?.id;
+  return typeof id === "string" ? id : null;
 }
 
 export function beijingDateKey(timestamp: number): string {
@@ -133,7 +183,7 @@ export async function sendScheduledReminderEmail(env: ReminderEmailEnv, schedule
   const settings = await loadReminderSettings(env);
   if (!settings.storageReady) return { status: "skipped", reason: "storage-not-ready", deliveryDate };
   if (!settings.adminEmails.length) return { status: "skipped", reason: "recipient-not-configured", deliveryDate };
-  if (!configured(env.RESEND_API_KEY) || !configured(env.RESEND_FROM_EMAIL)) return { status: "skipped", reason: "resend-not-configured", deliveryDate };
+  if (!settings.deliveryConfigured) return { status: "skipped", reason: "resend-not-configured", deliveryDate };
 
   try {
     const previous = await env.DB.prepare("SELECT delivery_date FROM reminder_email_deliveries WHERE delivery_date = ?").bind(deliveryDate).first<DbRow>();
@@ -154,33 +204,29 @@ export async function sendScheduledReminderEmail(env: ReminderEmailEnv, schedule
   const subscriptionReminders = await loadDueSubscriptionReminders(env, deliveryDate);
   if (!reminders.length && !subscriptionReminders.length) return { status: "skipped", reason: "no-overdue-reminders", deliveryDate };
 
-  const content = buildReminderEmail(reminders, deliveryDate, subscriptionReminders);
-  const response = await fetcher(RESEND_EMAIL_ENDPOINT, {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${env.RESEND_API_KEY}`,
-      "content-type": "application/json",
-      "idempotency-key": `navigation-check-in-${deliveryDate}`,
-    },
-    body: JSON.stringify({
-      from: `个人导航 <${env.RESEND_FROM_EMAIL}>`,
-      to: settings.adminEmails,
-      subject: content.subject,
-      html: content.html,
-      text: content.text,
-    }),
-  });
+  const availableTypes: ReminderEmailType[] = [];
+  if (reminders.length) availableTypes.push("checkIn");
+  if (subscriptionReminders.length) availableTypes.push("subscription");
+  const groups = groupReminderRecipients(settings.recipients, availableTypes);
+  if (!groups.length) return { status: "skipped", reason: "recipient-not-configured", deliveryDate };
+  const messages = groups.map(({ types, emails }) => ({
+    from: `个人导航 <${env.RESEND_FROM_EMAIL}>`,
+    to: emails,
+    ...buildReminderEmail(types.includes("checkIn") ? reminders : [], deliveryDate, types.includes("subscription") ? subscriptionReminders : []),
+  }));
+  const response = await sendReminderMessages(env, JSON.stringify(messages), `navigation-check-in-${deliveryDate}`, fetcher);
   if (!response.ok) {
     const detail = (await response.text()).slice(0, 500);
     throw new Error(`Resend request failed (${response.status}): ${detail}`);
   }
-  const responseData = await response.json().catch(() => ({})) as Record<string, unknown>;
-  const messageId = typeof responseData.id === "string" ? responseData.id : null;
+  const messageId = await reminderMessageId(response);
   const sentAt = Date.now();
+  const sentSubscriptions = groups.some(({ types }) => types.includes("subscription")) ? subscriptionReminders : [];
+  const reminderCount = (groups.some(({ types }) => types.includes("checkIn")) ? reminders.length : 0) + sentSubscriptions.length;
   await env.DB.batch([
     env.DB.prepare("INSERT OR IGNORE INTO reminder_email_deliveries (delivery_date, sent_at, recipient, reminder_count, provider_message_id) VALUES (?, ?, ?, ?, ?)")
-      .bind(deliveryDate, sentAt, settings.adminEmails.join("\n"), reminders.length + subscriptionReminders.length, messageId),
-    ...buildSubscriptionReminderUpdates(env, subscriptionReminders, sentAt),
+      .bind(deliveryDate, sentAt, groups.flatMap(({ emails }) => emails).join("\n"), reminderCount, messageId),
+    ...buildSubscriptionReminderUpdates(env, sentSubscriptions, sentAt),
   ]);
-  return { status: "sent", deliveryDate, reminderCount: reminders.length + subscriptionReminders.length, subscriptionReminderCount: subscriptionReminders.length, messageId };
+  return { status: "sent", deliveryDate, reminderCount, subscriptionReminderCount: sentSubscriptions.length, messageId };
 }

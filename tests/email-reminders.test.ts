@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { beijingDateKey, sendScheduledReminderEmail, type DueEmailReminder, type ReminderEmailEnv } from "../src/email-reminders";
 import type { DueSubscriptionReminder } from "../src/subscription-reminders";
 
-function database(dueReminders: DueEmailReminder[], dueSubscriptions: (DueSubscriptionReminder & { isActive?: boolean })[] = [], storedEmails = "admin@example.com") {
+function database(dueReminders: DueEmailReminder[], dueSubscriptions: (DueSubscriptionReminder & { isActive?: boolean })[] = [], storedEmails = "admin@example.com", preferences = {}) {
   const sentDates = new Set<string>();
   const notifiedSubscriptionExpiry = new Map<number, string>();
   const queries: string[] = [];
@@ -16,7 +16,7 @@ function database(dueReminders: DueEmailReminder[], dueSubscriptions: (DueSubscr
           return statement;
         },
         async first() {
-          if (query.includes("FROM reminder_settings")) return { admin_email: storedEmails };
+          if (query.includes("FROM reminder_settings")) return { admin_email: storedEmails, recipient_preferences: JSON.stringify(preferences) };
           if (query.includes("FROM reminder_email_deliveries")) return sentDates.has(String(values[0])) ? { delivery_date: values[0] } : null;
           return null;
         },
@@ -88,7 +88,7 @@ describe("签到邮件提醒", () => {
     expect(duplicate).toMatchObject({ status: "skipped", reason: "already-sent" });
     expect(nextDay).toMatchObject({ status: "sent", reminderCount: 2 });
     expect(fetcher).toHaveBeenCalledTimes(2);
-    const payload = JSON.parse(String(requests[0].body));
+    const [payload] = JSON.parse(String(requests[0].body));
     expect(payload.to).toEqual(["admin@example.com"]);
     expect(payload.html).toContain("昨天遗漏的私密站点");
     expect(payload.html).toContain("https://private.example.com/");
@@ -105,6 +105,30 @@ describe("签到邮件提醒", () => {
 
     expect(result).toMatchObject({ status: "skipped", reason: "no-overdue-reminders" });
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("按收件人拆分签到和订阅内容，跳过未订阅当天提醒的邮箱", async () => {
+    const reminders = [{ id: 1, title: "签到项目示例", url: "https://check.example.com/", nextReminderAt: 1 }];
+    const subscriptions = [{ id: 2, name: "订阅示例", expiresOn: "2026-08-27", remindBeforeDays: 0, url: null, note: null }];
+    const recipients = ["check@example.com", "sub@example.com", "all@example.com", "none@example.com"];
+    const { db } = database(reminders, subscriptions, recipients.join("\n"), {
+      [recipients[0]]: ["checkIn"], [recipients[1]]: ["subscription"], [recipients[3]]: [],
+    });
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json({ data: [{ id: "email-1" }] }));
+
+    const result = await sendScheduledReminderEmail(environment(db), Date.UTC(2026, 7, 27, 12), fetcher);
+    expect(result).toMatchObject({ status: "sent", reminderCount: 2, subscriptionReminderCount: 1, messageId: "email-1" });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const [url, init] = fetcher.mock.calls[0];
+    expect(url).toBe("https://api.resend.com/emails/batch");
+    const [check, sub, all] = JSON.parse(String(init?.body));
+    expect([check.to, sub.to, all.to]).toEqual(recipients.slice(0, 3).map((email) => [email]));
+    expect(check.text).toContain("签到项目示例");
+    expect(check.text).not.toContain("订阅示例");
+    expect(sub.text).toContain("订阅示例");
+    expect(sub.text).not.toContain("签到项目示例");
+    expect(all.text).toContain("签到项目示例");
+    expect(all.text).toContain("订阅示例");
   });
 
   it("从提醒日到逾期每天发送，续期、停用或删除后停止当前提醒", async () => {
@@ -138,7 +162,7 @@ describe("签到邮件提醒", () => {
     subscriptions.pop();
     expect(await sendScheduledReminderEmail(environment(db), Date.UTC(2026, 8, 28, 12), fetcher)).toMatchObject({ status: "skipped", reason: "no-overdue-reminders" });
     expect(fetcher).toHaveBeenCalledTimes(4);
-    const payload = JSON.parse(String(requests[0].body));
+    const [payload] = JSON.parse(String(requests[0].body));
     expect(payload.to).toEqual(recipients);
     expect(payload.subject).toContain("订阅到期提醒");
     expect(payload.html).toContain("云服务会员");

@@ -23,7 +23,7 @@ Admin features share a password and session. Public navigation and search show o
 
 ### Reminders
 
-Set up to five reminder email addresses. Resend delivers reminder emails to every configured address.
+Set up to five reminder email addresses and choose which site check-in, subscription renewal, VPS restock, and VPS price increase reminders each address receives. Existing addresses start with all types enabled. After configuring Resend and saving an address, use its test email button to check delivery.
 
 - **Site check-ins** can recur by Beijing calendar day or elapsed hours. Due items appear in the reminder center; marking one complete schedules its next reminder.
 - **Subscription reminders** can be configured a number of days ahead; `0` starts reminders on the due date. Due check-ins and subscriptions are combined into one email at 20:00 Beijing time each day when there are items to report.

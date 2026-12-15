@@ -69,10 +69,24 @@ export interface Reminder extends Entry {
 }
 
 export const MAX_REMINDER_EMAILS = 5;
+export const REMINDER_EMAIL_TYPES = {
+  checkIn: "签到",
+  subscription: "订阅到期",
+  vpsRestock: "VPS 补货",
+  vpsPrice: "VPS 涨价",
+} as const;
+export type ReminderEmailType = keyof typeof REMINDER_EMAIL_TYPES;
+export const ALL_REMINDER_EMAIL_TYPES = Object.keys(REMINDER_EMAIL_TYPES) as ReminderEmailType[];
+
+export interface ReminderRecipient {
+  email: string;
+  types: ReminderEmailType[];
+}
 
 export interface ReminderSettings {
   adminEmail: string | null;
   adminEmails: string[];
+  recipients: ReminderRecipient[];
   deliveryConfigured: boolean;
   storageReady: boolean;
   lastDelivery?: { sentAt: number; reminderCount: number } | null;

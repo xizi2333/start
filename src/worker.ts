@@ -1,5 +1,5 @@
 import { clearLoginAttempts, createSession, hasActiveSession, loginRateLimited, recordFailedLogin, revokeSession, validAdminPassword, type AuthConfig } from "./auth";
-import { loadReminderSettings, reminderStorageMissing, saveReminderAdminEmails, sendScheduledReminderEmail, validReminderEmail } from "./email-reminders";
+import { loadReminderSettings, reminderStorageMissing, saveReminderRecipients, sendReminderMessages, sendScheduledReminderEmail, validReminderEmail } from "./email-reminders";
 import { isOverdue, nextReminderAfterCheckIn } from "./reminders";
 import { loadSubscriptions, subscriptionReminderDate, subscriptionStorageMissing } from "./subscription-reminders";
 import { textdiskAdmin, textdiskShare } from "./textdisk";
@@ -9,7 +9,7 @@ import { navigationRevision, receiveTransfer } from "./bookmark-storage";
 import { imageAdmin, imagePage, imageShare, type ImageBucket } from "./image-library";
 import { cacheEntryIcon, siteIconAdmin, siteIconFile } from "./site-icons";
 import type { Category, Entry, EntryChanges, NavigationPayload, Reminder, ReminderMode, Subcategory, SubscriptionListPayload, Visibility } from "./shared";
-import { MAX_REMINDER_EMAILS } from "./shared";
+import { ALL_REMINDER_EMAIL_TYPES, MAX_REMINDER_EMAILS, type ReminderRecipient } from "./shared";
 import { normalizeTags, storedTags } from "./tags";
 import { assistantAvailable, chatWithAssistant, type AssistantEnv } from "./assistant";
 import { cleanupTransfers, transferAdmin, transferPage, transferShare, type TransferEnv } from "./file-transfer";
@@ -326,18 +326,53 @@ export async function batchEntries(env: Env, payload: Record<string, unknown>): 
 }
 
 async function updateReminderSettings(env: Env, payload: Record<string, unknown>): Promise<Response> {
-  const addresses = payload.adminEmails === undefined ? [payload.adminEmail] : payload.adminEmails;
-  if (!Array.isArray(addresses) || !addresses.length) return error("请输入有效的管理员邮箱。", 400);
-  if (addresses.length > MAX_REMINDER_EMAILS) return error(`最多可设置 ${MAX_REMINDER_EMAILS} 个收件邮箱。`, 400);
-  const adminEmails = addresses.map(validReminderEmail);
-  if (!adminEmails.every((email) => email !== null)) return error("请输入有效的管理员邮箱。", 400);
-  if (new Set(adminEmails.map((email) => email.toLowerCase())).size !== adminEmails.length) return error("收件邮箱不能重复。", 400);
+  const legacy = payload.recipients === undefined;
+  const legacyEmails = payload.adminEmails === undefined ? [payload.adminEmail] : payload.adminEmails;
+  const input = legacy && Array.isArray(legacyEmails) ? legacyEmails.map((email) => ({ email })) : payload.recipients;
+  if (!Array.isArray(input) || !input.length) return error("请输入有效的管理员邮箱。", 400);
+  if (input.length > MAX_REMINDER_EMAILS) return error(`最多可设置 ${MAX_REMINDER_EMAILS} 个收件邮箱。`, 400);
   try {
-    await saveReminderAdminEmails(env, adminEmails);
+    const settings = await loadReminderSettings(env);
+    const existing = new Map(settings.recipients.map(({ email, types }) => [email.toLowerCase(), types]));
+    const recipients: ReminderRecipient[] = [];
+    const seen = new Set<string>();
+    for (const item of input) {
+      const email = validReminderEmail(item?.email);
+      if (!email) return error("请输入有效的管理员邮箱。", 400);
+      const key = email.toLowerCase();
+      if (seen.has(key)) return error("收件邮箱不能重复。", 400);
+      seen.add(key);
+      const types: unknown = legacy ? existing.get(key) ?? ALL_REMINDER_EMAIL_TYPES : item.types;
+      if (!Array.isArray(types) || types.some((type) => !ALL_REMINDER_EMAIL_TYPES.includes(type))) return error("提醒类型无效。", 400);
+      recipients.push({ email, types: ALL_REMINDER_EMAIL_TYPES.filter((type) => types.includes(type)) });
+    }
+    await saveReminderRecipients(env, recipients);
     return json(await loadReminderSettings(env));
   } catch (caught) {
-    if (reminderStorageMissing(caught)) return error("签到邮件设置尚未初始化，请先执行数据库迁移 0007_email_reminders.sql。", 503);
+    if (reminderStorageMissing(caught)) return error("提醒邮箱设置尚未初始化，请先应用待执行的数据库迁移。", 503);
     throw caught;
+  }
+}
+
+async function testReminderEmail(env: Env, payload: Record<string, unknown>): Promise<Response> {
+  const email = validReminderEmail(payload.email);
+  if (!email) return error("请输入有效的管理员邮箱。", 400);
+  const settings = await loadReminderSettings(env);
+  if (!settings.storageReady || !settings.deliveryConfigured) return error("请先完成提醒邮箱和 Resend 发件配置。", 503);
+  const recipient = settings.recipients.find((item) => item.email.toLowerCase() === email.toLowerCase());
+  if (!recipient) return error("请先保存该收件邮箱。", 400);
+  try {
+    const response = await sendReminderMessages(env, JSON.stringify({
+      from: `个人导航 <${env.RESEND_FROM_EMAIL}>`,
+      to: [recipient.email],
+      subject: "个人导航：提醒邮箱测试",
+      text: "这是一封测试邮件，用于确认个人导航的提醒邮件能发送到此邮箱。",
+    }), `navigation-test/${crypto.randomUUID()}`);
+    if (response.status === 429) return error("邮件发送过于频繁，请稍后重试。", 429);
+    if (!response.ok) return error(`测试邮件发送失败，Resend 返回 HTTP ${response.status}。`, 502);
+    return json({ ok: true });
+  } catch {
+    return error("未能确认测试邮件的发送结果，请先检查收件箱。", 502);
   }
 }
 
@@ -364,6 +399,7 @@ async function adminApi(request: Request, env: Env, path: string, ctx: Execution
   }
   if (path === "/api/admin/reminder-settings" && request.method === "GET") return json(await loadReminderSettings(env));
   if (path === "/api/admin/reminder-settings" && request.method === "PUT") return updateReminderSettings(env, (await body(request)) ?? {});
+  if (path === "/api/admin/reminder-settings/test" && request.method === "POST") return testReminderEmail(env, (await body(request)) ?? {});
   if (path === "/api/admin/vps-stock" || path.startsWith("/api/admin/vps-stock/")) return vpsStockAdmin(request, env, path);
   if (path === "/api/admin/subscriptions" && request.method === "GET") {
     try {

@@ -1,4 +1,5 @@
-import { escapeHtml, loadReminderSettings, RESEND_EMAIL_ENDPOINT, type ReminderEmailEnv } from "./email-reminders";
+import { encodeReminderMessages, escapeHtml, groupReminderRecipients, loadReminderSettings, reminderMessageId, sendReminderMessages, type ReminderEmailEnv } from "./email-reminders";
+import type { ReminderEmailType } from "./shared";
 import { VPS_PRICE_CYCLES, VPS_SEARCH_CYCLES, type VpsPrice, type VpsProduct, type VpsStockOverview, type VpsStockStatus, type VpsWatch } from "./shared";
 import { findStockProducts, getStockMerchants, getStockProduct, readStockEvents, stockFresh, stockObject, StockPingError, validStockId, type StockFetcher } from "./vps-stock-source";
 
@@ -7,6 +8,8 @@ const priceInterval = 15 * 60_000;
 const idempotencyWindow = 24 * 60 * 60_000;
 const beijingOffset = 8 * 60 * 60_000;
 const jsonHeaders = { "cache-control": "no-store" };
+const noticeTypes = { restock: "vpsRestock", price: "vpsPrice" } as const;
+const noRecipients = "请在提醒邮箱中启用 VPS 提醒并完成 Resend 配置。";
 export const VPS_STOCK_CRON = "* * * * *";
 
 interface WatchRow {
@@ -58,12 +61,16 @@ function errorReply(error: string, status: number) {
 }
 
 function storageMissing(error: unknown) {
-  return error instanceof Error && /no such table: vps_stock_/.test(error.message);
+  return error instanceof Error && /no such table: vps_stock_|no such column: skipped/.test(error.message);
 }
 
 async function emailSettings(env: ReminderEmailEnv) {
   const settings = await loadReminderSettings(env);
-  return settings.deliveryConfigured && settings.storageReady && settings.adminEmails.length ? settings.adminEmails : null;
+  return settings.deliveryConfigured && settings.storageReady ? settings.recipients : [];
+}
+
+async function vpsEmailReady(env: ReminderEmailEnv) {
+  return (await emailSettings(env)).some(({ types }) => types.includes("vpsRestock") || types.includes("vpsPrice"));
 }
 
 function freshBaseline(product: VpsProduct, now: number): VpsProduct {
@@ -80,10 +87,10 @@ async function activationCursor(db: D1Database, fetcher: StockFetcher): Promise<
 }
 
 async function overview(env: ReminderEmailEnv): Promise<VpsStockOverview> {
-  const emailReady = Boolean(await emailSettings(env));
+  const emailReady = await vpsEmailReady(env);
   try {
     const [rows, state] = await Promise.all([
-      env.DB.prepare("SELECT w.*, n.occurred_at AS notice_at, b.status AS delivery_status, b.sent_at AS sent_at, b.error AS delivery_error FROM vps_stock_watches w LEFT JOIN vps_stock_notifications n ON n.id = (SELECT id FROM vps_stock_notifications WHERE product_id = w.product_id ORDER BY occurred_at DESC, id DESC LIMIT 1) LEFT JOIN vps_stock_email_batches b ON b.id = n.batch_id ORDER BY w.product_id").all<WatchRow & {
+      env.DB.prepare("SELECT w.*, n.occurred_at AS notice_at, b.status AS delivery_status, b.sent_at AS sent_at, b.error AS delivery_error FROM vps_stock_watches w LEFT JOIN vps_stock_notifications n ON n.id = (SELECT id FROM vps_stock_notifications WHERE product_id = w.product_id AND skipped = 0 ORDER BY occurred_at DESC, id DESC LIMIT 1) LEFT JOIN vps_stock_email_batches b ON b.id = n.batch_id ORDER BY w.product_id").all<WatchRow & {
         notice_at: number | null; delivery_status: "pending" | "sent" | "failed" | null; sent_at: number | null; delivery_error: string | null;
       }>(),
       env.DB.prepare("SELECT checked_at, event_error FROM vps_stock_state WHERE id = 1").first<StateRow>(),
@@ -113,7 +120,7 @@ async function addWatches(request: Request, env: ReminderEmailEnv, fetcher: Stoc
     return errorReply("请选择 1–20 个套餐，并指定是否启用。", 400);
   }
   const ids = [...new Set(input.productIds as string[])];
-  if (input.active && !await emailSettings(env)) return errorReply("请先设置管理员收件邮箱并完成 Resend 配置。", 409);
+  if (input.active && !await vpsEmailReady(env)) return errorReply(noRecipients, 409);
   const existing = await env.DB.prepare("SELECT product_id FROM vps_stock_watches WHERE product_id IN (SELECT value FROM json_each(?))")
     .bind(JSON.stringify(ids)).all<{ product_id: string }>();
   const existingIds = new Set(existing.results.map((row) => row.product_id));
@@ -141,7 +148,7 @@ async function updateWatch(request: Request, env: ReminderEmailEnv, id: string, 
   if (!row) return errorReply("关注的套餐不存在。", 404);
 
   const resuming = input.active && row.active_since === null;
-  if (resuming && !await emailSettings(env)) return errorReply("请先设置管理员收件邮箱并完成 Resend 配置。", 409);
+  if (resuming && !await vpsEmailReady(env)) return errorReply(noRecipients, 409);
   const startingPrices = input.active && input.priceAlert && !row.price_alert;
   const raw = resuming || startingPrices ? await getStockProduct(id, fetcher) : null;
   const initial = resuming ? await activationCursor(env.DB, fetcher) : [];
@@ -299,7 +306,7 @@ function mailBody(rows: NoticeRow[], from: string, recipients: string[]) {
     const price = detail.oldPrice ? formatPrice(detail.oldPrice) + " → " + formatPrice(detail.price) : formatPrice(detail.price);
     return { title, date, price, url: detail.url };
   });
-  return JSON.stringify({
+  return {
     from: "个人导航 <" + from + ">",
     to: recipients,
     subject: "VPS 监控 · " + rows.length + " 项提醒",
@@ -307,23 +314,34 @@ function mailBody(rows: NoticeRow[], from: string, recipients: string[]) {
     html: "<h1>VPS 监控提醒</h1><ul>" + lines.map(({ title, date, price, url }) =>
       "<li><strong>" + escapeHtml(title) + "</strong><br>" + escapeHtml(date) + "（北京时间）<br>" + escapeHtml(price)
       + (url ? '<br><a href="' + escapeHtml(url) + '">打开商品页</a>' : "") + "</li>").join("") + "</ul>",
-  });
+  };
 }
 
 async function prepareMail(env: ReminderEmailEnv, now: number, token: string): Promise<EmailBatch | null> {
-  const rows = (await env.DB.prepare("SELECT id, kind, occurred_at, details FROM vps_stock_notifications WHERE batch_id IS NULL ORDER BY occurred_at, id LIMIT 100").all<NoticeRow>()).results;
+  const rows = (await env.DB.prepare("SELECT id, kind, occurred_at, details FROM vps_stock_notifications WHERE batch_id IS NULL AND skipped = 0 ORDER BY occurred_at, id LIMIT 100").all<NoticeRow>()).results;
   if (!rows.length) return null;
   const recipients = await emailSettings(env);
-  if (!recipients) return null;
+  if (!recipients.length) return null;
+
+  const availableTypes: ReminderEmailType[] = [...new Set(rows.map(({ kind }) => noticeTypes[kind]))];
+  const groups = groupReminderRecipients(recipients, availableTypes);
+  const sentTypes = new Set(groups.flatMap(({ types }) => types));
+  const skipped = rows.filter(({ kind }) => !sentTypes.has(noticeTypes[kind]));
+  if (skipped.length) {
+    await env.DB.prepare("UPDATE vps_stock_notifications SET skipped = 1 WHERE batch_id IS NULL AND id IN (SELECT value FROM json_each(?)) AND EXISTS (SELECT 1 FROM vps_stock_state WHERE id = 1 AND lease_token = ?)")
+      .bind(JSON.stringify(skipped.map(({ id }) => id)), token).run();
+  }
+  if (!groups.length) return null;
 
   const id = crypto.randomUUID();
-  const message = mailBody(rows, env.RESEND_FROM_EMAIL!, recipients);
-  const ids = JSON.stringify(rows.map((row) => row.id));
+  const message = encodeReminderMessages(groups.map(({ types, emails }) =>
+    mailBody(rows.filter(({ kind }) => types.includes(noticeTypes[kind])), env.RESEND_FROM_EMAIL!, emails)));
+  const ids = rows.filter(({ kind }) => sentTypes.has(noticeTypes[kind])).map(({ id }) => id);
   const [recorded] = await env.DB.batch([
     env.DB.prepare("INSERT INTO vps_stock_email_batches (id, message, first_attempt_at, next_attempt_at) SELECT ?, ?, ?, ? WHERE ? = (SELECT count(*) FROM vps_stock_notifications WHERE batch_id IS NULL AND id IN (SELECT value FROM json_each(?))) AND EXISTS (SELECT 1 FROM vps_stock_state WHERE id = 1 AND lease_token = ?)")
-      .bind(id, message, now, now, rows.length, ids, token),
+      .bind(id, message, now, now, ids.length, JSON.stringify(ids), token),
     env.DB.prepare("UPDATE vps_stock_notifications SET batch_id = ? WHERE batch_id IS NULL AND id IN (SELECT value FROM json_each(?)) AND EXISTS (SELECT 1 FROM vps_stock_email_batches WHERE id = ?)")
-      .bind(id, ids, id),
+      .bind(id, JSON.stringify(ids), id),
   ]);
   return recorded.meta.changes ? { id, message, first_attempt_at: now, attempts: 0 } : null;
 }
@@ -341,23 +359,14 @@ async function sendVpsMail(env: ReminderEmailEnv, now: number, fetcher: StockFet
 
   let response: Response | undefined;
   try {
-    response = await fetcher(RESEND_EMAIL_ENDPOINT, {
-      method: "POST",
-      headers: {
-        authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json",
-        "idempotency-key": "vps-stock/" + batch.id,
-      },
-      body: batch.message,
-      redirect: "manual",
-      signal: AbortSignal.timeout(8_000),
-    });
+    response = await sendReminderMessages(env, batch.message, "vps-stock/" + batch.id, fetcher);
   } catch {
     // An aborted request may already have reached Resend. Keep the frozen payload and key.
   }
   if (response?.ok) {
-    const result = stockObject(await response.json().catch(() => null));
+    const providerId = await reminderMessageId(response);
     await env.DB.prepare("UPDATE vps_stock_email_batches SET status = 'sent', sent_at = ?, provider_id = ?, next_attempt_at = NULL, error = NULL WHERE id = ? AND status = 'pending'")
-      .bind(now, typeof result?.id === "string" ? result.id : null, batch.id).run();
+      .bind(now, providerId, batch.id).run();
     return;
   }
   const status = response?.status;
@@ -376,7 +385,7 @@ export async function runVpsStock(env: ReminderEmailEnv, now = Date.now(), fetch
   const token = crypto.randomUUID();
   let acquired: D1Result;
   try {
-    acquired = await env.DB.prepare("UPDATE vps_stock_state SET lease_token = ?, lease_until = ? WHERE id = 1 AND lease_until <= ? AND (EXISTS (SELECT 1 FROM vps_stock_watches WHERE active_since IS NOT NULL) OR EXISTS (SELECT 1 FROM vps_stock_notifications WHERE batch_id IS NULL) OR EXISTS (SELECT 1 FROM vps_stock_email_batches WHERE status = 'pending'))")
+    acquired = await env.DB.prepare("UPDATE vps_stock_state SET lease_token = ?, lease_until = ? WHERE id = 1 AND lease_until <= ? AND (EXISTS (SELECT 1 FROM vps_stock_watches WHERE active_since IS NOT NULL) OR EXISTS (SELECT 1 FROM vps_stock_notifications WHERE batch_id IS NULL AND skipped = 0) OR EXISTS (SELECT 1 FROM vps_stock_email_batches WHERE status = 'pending'))")
       .bind(token, now + 50_000, now).run();
   } catch (caught) {
     if (storageMissing(caught)) {

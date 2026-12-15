@@ -10,8 +10,8 @@ import { checkInTiming, renewalDate, subscriptionTiming } from "./reminder-displ
 import { matchingEntries } from "./url-matching";
 import { loadPinyinSearch, searchNavigation } from "./search";
 import { applyNavigationOrder, matchesSubcategory, mergeEntryChanges, mergeVisibleOrder, visibleNavigation, type SubcategoryFilter } from "./navigation";
-import { MAX_REMINDER_EMAILS } from "./shared";
-import type { Category, Entry, EntryChanges, NavigationPayload, Reminder, ReminderSettings, Subcategory, Subscription, SubscriptionListPayload, FeedbackInbox, VisitorFeedback } from "./shared";
+import { ALL_REMINDER_EMAIL_TYPES, MAX_REMINDER_EMAILS, REMINDER_EMAIL_TYPES } from "./shared";
+import type { Category, Entry, EntryChanges, NavigationPayload, Reminder, ReminderRecipient, ReminderSettings, Subcategory, Subscription, SubscriptionListPayload, FeedbackInbox, VisitorFeedback } from "./shared";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 let assistant: ReturnType<typeof import("./assistant-client").mountAssistant> | undefined;
@@ -47,7 +47,7 @@ const state: {
 } = {
   publicNavigation: null,
   navigation: null,
-  reminderSettings: { adminEmail: null, adminEmails: [], deliveryConfigured: false, storageReady: true },
+  reminderSettings: { adminEmail: null, adminEmails: [], recipients: [], deliveryConfigured: false, storageReady: true },
   subscriptions: [],
   subscriptionStorageReady: true,
   selectedCategory: null,
@@ -501,21 +501,26 @@ function remindersModal(): string {
   return modalShell("待签到", content);
 }
 
-function reminderEmailField(email = "", autofocus = false): string {
-  return `<div class="reminder-email-row"><label>收件邮箱<input name="adminEmails" type="email" required maxlength="254" autocomplete="email" value="${escape(email)}" ${autofocus ? "autofocus" : ""} /></label><button class="secondary-button" type="button" data-remove-email aria-label="移除此收件邮箱">移除</button></div>`;
+function reminderEmailField(recipient: ReminderRecipient = { email: "", types: ALL_REMINDER_EMAIL_TYPES }, autofocus = false): string {
+  return `<div class="reminder-email-row">
+    <label>收件邮箱<input name="adminEmails" type="email" required maxlength="254" autocomplete="email" value="${escape(recipient.email)}" ${autofocus ? "autofocus" : ""} /></label>
+    <fieldset class="reminder-email-types"><legend>接收提醒</legend>${ALL_REMINDER_EMAIL_TYPES.map((type) =>
+      `<label><input name="reminderTypes" type="checkbox" value="${type}" ${recipient.types.includes(type) ? "checked" : ""} />${REMINDER_EMAIL_TYPES[type]}</label>`).join("")}</fieldset>
+    <div class="form-actions"><button class="secondary-button compact" type="button" data-test-email>发送测试邮件</button><button class="secondary-button compact" type="button" data-remove-email>移除</button></div>
+  </div>`;
 }
 
 function reminderSettingsModal(): string {
   const settings = state.reminderSettings;
-  const emails = settings.adminEmails.length ? settings.adminEmails : [settings.adminEmail ?? ""];
+  const recipients = settings.recipients.length ? settings.recipients : [undefined];
   const status = !settings.storageReady
-    ? `<p class="reminder-settings-status is-warning">需要先执行数据库迁移 0007_email_reminders.sql，之后才能保存邮箱。</p>`
+    ? `<p class="reminder-settings-status is-warning">需要先应用待执行的数据库迁移，之后才能保存邮箱。</p>`
     : settings.deliveryConfigured
       ? `<p class="reminder-settings-status is-ready">Resend 发件配置已完成。</p>`
       : `<p class="reminder-settings-status is-warning">收件邮箱可以先保存；配置 Resend API Key 和发件域名后，邮件才会正式发送。</p>`;
   return modalShell("提醒邮箱", `<form id="reminder-settings-form" class="stack-form">
-    <p class="reminder-settings-copy">签到、订阅到期及 VPS 提醒会发送到以下邮箱。</p>
-    <div class="stack-form" data-email-fields>${emails.map((email, index) => reminderEmailField(email, index === 0)).join("")}</div>
+    <p class="reminder-settings-copy">保存邮箱后，可单独向该地址发送测试邮件。</p>
+    <div class="stack-form" data-email-fields>${recipients.map((recipient, index) => reminderEmailField(recipient, index === 0)).join("")}</div>
     <div class="form-actions"><button class="secondary-button" type="button" data-add-email>添加邮箱</button><p class="reminder-settings-copy" role="status" data-email-limit hidden>已达到 ${MAX_REMINDER_EMAILS} 个收件邮箱的上限。</p></div>
     ${status}<div class="form-actions"><button class="primary-button" type="submit" ${settings.storageReady ? "" : "disabled"}>保存邮箱</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div>
   </form>`);
@@ -776,7 +781,7 @@ function renderLogin() {
   reminderLoading = false;
   state.navigation = null;
   state.subscriptions = [];
-  state.reminderSettings = { adminEmail: null, adminEmails: [], deliveryConfigured: false, storageReady: true };
+  state.reminderSettings = { adminEmail: null, adminEmails: [], recipients: [], deliveryConfigured: false, storageReady: true };
   state.isManaging = false;
   app.innerHTML = navigationShell(`<section class="auth-shell"><form id="login-form" class="auth-card"><p class="eyebrow">ADMIN ONLY</p><h1>管理员登录</h1><label class="sr-only" for="admin-password">请输入密码</label><input id="admin-password" name="password" required type="password" autocomplete="current-password" placeholder="请输入密码" autofocus /><button class="primary-button" type="submit">登录</button><a class="quiet-link" href="/">返回公开导航</a></form></section>`);
   const loginForm = app.querySelector<HTMLFormElement>("#login-form");
@@ -1441,32 +1446,60 @@ function bindReminderSettings() {
   const fields = form.querySelector<HTMLElement>("[data-email-fields]")!;
   const add = form.querySelector<HTMLButtonElement>("[data-add-email]")!;
   const limit = form.querySelector<HTMLElement>("[data-email-limit]")!;
+  const rows = () => fields.querySelectorAll<HTMLElement>(".reminder-email-row");
+  const emailInput = (row: Element) => row.querySelector<HTMLInputElement>('input[type="email"]')!;
   const refreshControls = () => {
     const count = fields.childElementCount;
     add.disabled = count >= MAX_REMINDER_EMAILS;
     limit.hidden = !add.disabled;
-    for (const remove of fields.querySelectorAll<HTMLButtonElement>("[data-remove-email]")) remove.hidden = count === 1;
+    for (const row of rows()) {
+      const email = emailInput(row).value.toLowerCase();
+      const test = row.querySelector<HTMLButtonElement>("[data-test-email]")!;
+      test.disabled = test.dataset.mutationPending === "true" || !state.reminderSettings.deliveryConfigured
+        || !state.reminderSettings.recipients.some((recipient) => recipient.email.toLowerCase() === email);
+      row.querySelector<HTMLButtonElement>("[data-remove-email]")!.hidden = count === 1;
+    }
   };
   refreshControls();
+  fields.addEventListener("input", refreshControls);
   add.addEventListener("click", () => {
     if (mutationPending || fields.childElementCount >= MAX_REMINDER_EMAILS) return;
     fields.insertAdjacentHTML("beforeend", reminderEmailField());
     refreshControls();
     fields.lastElementChild?.querySelector("input")?.focus();
   });
-  fields.addEventListener("click", (event) => {
-    const remove = (event.target as HTMLElement).closest("[data-remove-email]");
-    if (!remove || mutationPending || fields.childElementCount <= 1) return;
-    remove.closest(".reminder-email-row")?.remove();
-    refreshControls();
-    add.focus();
+  fields.addEventListener("click", async (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-test-email], [data-remove-email]");
+    const row = button?.closest(".reminder-email-row");
+    if (!button || !row || mutationPending) return;
+    if (button.hasAttribute("data-remove-email")) {
+      if (fields.childElementCount <= 1) return;
+      row.remove();
+      refreshControls();
+      add.focus();
+      return;
+    }
+    if (button.disabled || !beginMutation(button, "发送中…")) return;
+    const email = emailInput(row).value;
+    try {
+      await api("/api/admin/reminder-settings/test", { method: "POST", body: JSON.stringify({ email }) });
+      notice(`测试邮件已提交发送至 ${email}。`);
+    } catch (caught) {
+      notice(messageOf(caught), "error");
+    } finally {
+      endMutation(button);
+      refreshControls();
+    }
   });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!beginMutation(form, "保存中…")) return;
     try {
-      const adminEmails = new FormData(form).getAll("adminEmails");
-      state.reminderSettings = await api<ReminderSettings>("/api/admin/reminder-settings", { method: "PUT", body: JSON.stringify({ adminEmails }) });
+      const recipients = [...rows()].map((row) => ({
+        email: emailInput(row).value,
+        types: [...row.querySelectorAll<HTMLInputElement>('input[name="reminderTypes"]:checked')].map((input) => input.value),
+      }));
+      state.reminderSettings = await api<ReminderSettings>("/api/admin/reminder-settings", { method: "PUT", body: JSON.stringify({ recipients }) });
       state.modal = null;
       notice("管理员邮箱已保存。");
       renderAdminView();

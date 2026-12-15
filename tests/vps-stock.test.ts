@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSession } from "../src/auth";
 import { runVpsStock, VPS_STOCK_CRON } from "../src/vps-stock";
-import type { VpsPrice, VpsStockOverview } from "../src/shared";
+import { ALL_REMINDER_EMAIL_TYPES, type VpsPrice, type VpsStockOverview } from "../src/shared";
 import worker, { type Env } from "../src/worker";
 
 const sqliteModule = "node:sqlite", fsModule = "node:fs";
@@ -39,7 +39,7 @@ async function setup() {
   for (const file of readdirSync("migrations").filter((item: string) => item.endsWith(".sql")).sort()) {
     sql.exec(readFileSync("migrations/" + file, "utf8"));
   }
-  sql.exec("INSERT INTO reminder_settings VALUES (1, 'admin@example.com', 0)");
+  sql.exec("INSERT INTO reminder_settings (id, admin_email, updated_at) VALUES (1, 'admin@example.com', 0)");
   let failSentWrite = false;
   let failCursorWrite = false;
   const DB = {
@@ -114,6 +114,30 @@ async function setup() {
 }
 
 describe.skipIf(!DatabaseSync)("提醒邮箱 API 和 D1", () => {
+  it("独立保存提醒类型，测试邮件只发送给指定的已保存邮箱且不写提醒记录", async () => {
+    const test = await setup();
+    const path = "/api/admin/reminder-settings";
+    const recipients = [{ email: "admin@example.com", types: ["checkIn", "vpsRestock"] }, { email: "quiet@example.com", types: [] }];
+    expect(await (await test.call(path)).json()).toMatchObject({ recipients: [{ email: "admin@example.com", types: ALL_REMINDER_EMAIL_TYPES }] });
+    expect((await test.call(path, "PUT", { recipients })).status).toBe(200);
+    expect((await test.call(path, "PUT", { recipients: [{ email: "admin@example.com", types: ["invalid"] }] })).status).toBe(400);
+    expect((await test.call(path, "PUT", { adminEmails: recipients.map(({ email }) => email) })).status).toBe(200);
+    expect(await (await test.call(path)).json()).toMatchObject({ recipients });
+
+    const endpoint = path + "/test";
+    const payload = { email: "quiet@example.com" };
+    expect((await test.call(endpoint, "POST", payload, false)).status).toBe(401);
+    expect((await test.call(endpoint, "POST", payload, true, "https://other.example")).status).toBe(403);
+    expect((await test.call(endpoint, "POST", { email: "unsaved@example.com" })).status).toBe(400);
+    expect(test.messages).toHaveLength(0);
+    expect((await test.call(endpoint, "POST", payload)).status).toBe(200);
+    expect(test.messages).toHaveLength(1);
+    expect(JSON.parse(test.messages[0].body)).toMatchObject({ to: [payload.email], subject: "个人导航：提醒邮箱测试" });
+    expect(await (await test.call(path)).json()).toMatchObject({ recipients, lastDelivery: null });
+    test.upstream.resendStatus = 429;
+    expect((await test.call(endpoint, "POST", payload)).status).toBe(429);
+  });
+
   it("兼容旧邮箱，保存和移除多个邮箱，拒绝第六个、重复或无效的地址", async () => {
     const test = await setup();
     const path = "/api/admin/reminder-settings";
@@ -199,7 +223,7 @@ describe.skipIf(!DatabaseSync)("VPS 监控 API 和 D1", () => {
     expect((await test.add()).status).toBe(409);
     expect((await test.add([planId], false)).status).toBe(201);
     expect((await test.update(planId, true, false)).status).toBe(409);
-    test.sql.exec("INSERT INTO reminder_settings VALUES (1,'admin@example.com',0)");
+    test.sql.exec("INSERT INTO reminder_settings (id, admin_email, updated_at) VALUES (1,'admin@example.com',0)");
     test.upstream.latest = 15;
     test.upstream.events = [event(planId, 15, "restock", at - 3_000)];
     expect((await test.update(planId, true, false)).status).toBe(200);
@@ -293,6 +317,33 @@ describe.skipIf(!DatabaseSync)("VPS 监控 API 和 D1", () => {
     expect(test.messages).toHaveLength(2);
     expect(test.messages[1]).toEqual(test.messages[0]);
     expect((await test.list()).watches[0].delivery?.status).toBe("sent");
+  });
+
+  it("按邮箱过滤 VPS 补货和涨价，一批内没有订阅的事件不会在后来补发", async () => {
+    const test = await setup();
+    const path = "/api/admin/reminder-settings";
+    const restock = { email: "stock@example.com", types: ["vpsRestock"] };
+    const price = { email: "price@example.com", types: ["vpsPrice"] };
+    const set = (recipients: (typeof restock)[]) => test.call(path, "PUT", { recipients });
+    expect((await set([restock, price])).status).toBe(200);
+    const insert = test.sql.prepare("INSERT INTO vps_stock_notifications (id, product_id, kind, occurred_at, details) VALUES (?, ?, ?, ?, ?)");
+    const details = JSON.stringify({ name: "示例套餐", merchant: "示例商家", price: null, url: null });
+    insert.run("stock:1", planId, "restock", at, details);
+    insert.run("price:1", planId, "price", at, details);
+    await test.run(at + 60_000);
+    expect(test.messages).toHaveLength(1);
+    expect(test.upstream.requests.at(-1)?.pathname).toBe("/emails/batch");
+    const messages = JSON.parse(test.messages[0].body);
+    expect(messages.find((message: { to: string[] }) => message.to.includes(restock.email)).text).not.toContain("涨价");
+    expect(messages.find((message: { to: string[] }) => message.to.includes(price.email)).text).not.toContain("补货");
+
+    expect((await set([restock])).status).toBe(200);
+    insert.run("price:2", planId, "price", at + 61_000, details);
+    await test.run(at + 120_000);
+    expect(test.sql.prepare("SELECT skipped FROM vps_stock_notifications WHERE id = 'price:2'").get().skipped).toBe(1);
+    expect((await set([restock, price])).status).toBe(200);
+    await test.run(at + 180_000);
+    expect(test.messages).toHaveLength(1);
   });
 
   it("尊重限流时间，并在 24 小时安全窗口后停止尝试", async () => {

@@ -109,7 +109,7 @@ export function mountVpsStock(root: HTMLElement) {
     form.hidden = !data.storageReady;
     const health = get("[data-vps-health]");
     health.textContent = !data.storageReady ? "请先应用数据库迁移。"
-      : !data.emailReady ? "请在提醒中心设置收件邮箱并完成 Resend 配置后添加套餐。"
+      : !data.emailReady ? "请在提醒邮箱中启用 VPS 提醒并完成 Resend 配置后添加套餐。"
       : data.lastEventCheck ? "补货事件最近检查 " + timeFormat.format(data.lastEventCheck) : "补货提醒每分钟检查一次";
     list.innerHTML = data.watches.map((watch) => watchCard(watch, data.emailReady)).join("") ||
       (data.storageReady ? '<p class="reminder-settings-copy">还没有关注的套餐。</p>' : "");

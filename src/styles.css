@@ -498,8 +498,11 @@ p { color: var(--text-2); }
    Reminders, subscriptions and email
    ========================================================================== */
 .reminder-settings-copy { margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.7; }
-.reminder-email-row { display: flex; align-items: end; gap: 8px; }
-.reminder-email-row label { flex: 1; min-width: 0; }
+.reminder-email-row { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); }
+.reminder-email-types { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0; padding: 0; border: 0; }
+.reminder-email-types legend { padding: 0; margin-bottom: 5px; color: var(--text-2); font-size: 13px; }
+.reminder-email-types label { display: flex; align-items: center; gap: 6px; }
+.reminder-email-types input[type="checkbox"] { width: auto; min-height: auto; margin: 0; }
 .reminder-settings-status { margin: -2px 0 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); color: var(--text-2); background: var(--surface-2); font-size: 12px; line-height: 1.6; }
 .reminder-settings-status.is-ready { border-color: var(--success-border); color: var(--success); background: var(--success-soft); }
 .reminder-settings-status.is-warning { border-color: var(--warning-border); color: var(--warning); background: var(--warning-soft); }
