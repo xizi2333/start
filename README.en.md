@@ -11,7 +11,7 @@ Personal Navigation is a bookmarks and utilities site deployed on Cloudflare Wor
 | Public navigation | `/` | Browse sites by category and subcategory; search locally or with Google, Baidu, and Bing. Local search supports full pinyin and initials. |
 | Navigation management | `/admin` | Organize categories and sites with drag-and-drop sorting, batch actions, public tags, private notes, and visibility settings. |
 | Visitor feedback | Homepage feedback form | Visitors can submit feedback or suggest sites for the administrator to review. |
-| Reminders | Reminder center on the admin page | Manage site check-ins, subscription renewals, VPS stock and price alerts, and the recipient email address. |
+| Reminders | Reminder center on the admin page | Manage site check-ins, subscription renewals, VPS stock and price alerts, and recipient email addresses. |
 | Text disk | `/admin/textdisk/` | Create, edit, and organize text files and generate read-only share links. |
 | Image library | `/admin/images/` | Upload and organize images, create revocable public links, and select site icons. |
 | File transfer | `/admin/files/` | Upload, archive, and download files, with resumable uploads and expiring share links. |
@@ -23,7 +23,7 @@ Admin features share a password and session. Public navigation and search show o
 
 ### Reminders
 
-Set a reminder email address to receive messages through Resend.
+Set up to five reminder email addresses. Resend delivers reminder emails to every configured address.
 
 - **Site check-ins** can recur by Beijing calendar day or elapsed hours. Due items appear in the reminder center; marking one complete schedules its next reminder.
 - **Subscription reminders** can be configured a number of days ahead; `0` starts reminders on the due date. Due check-ins and subscriptions are combined into one email at 20:00 Beijing time each day when there are items to report.
@@ -91,7 +91,7 @@ Keep the R2 buckets private. Share routes should respect the Worker's cache head
 | `AI_ASSISTANT_ENABLED` | Optional | Set to `1` to enable or `0` to disable the assistant |
 | `TRANSFER_STORAGE_LIMIT_GIB` | Optional | Transfer quota in GiB; positive integer, default `8` |
 
-Configure variables and secrets in the Cloudflare dashboard, or use `npx wrangler secret put <VARIABLE_NAME>` for secrets. For email reminders, verify the sending domain with Resend and save a recipient address in the reminder center after deployment. See [Cloudflare Secrets](https://developers.cloudflare.com/workers/configuration/secrets/) and [Resend domain verification](https://resend.com/docs/dashboard/domains/introduction).
+Configure variables and secrets in the Cloudflare dashboard, or use `npx wrangler secret put <VARIABLE_NAME>` for secrets. For email reminders, verify the sending domain with Resend and save the recipient addresses in the reminder center after deployment. See [Cloudflare Secrets](https://developers.cloudflare.com/workers/configuration/secrets/) and [Resend domain verification](https://resend.com/docs/dashboard/domains/introduction).
 
 ### 3. Apply production database migrations
 

@@ -113,6 +113,29 @@ async function setup() {
   };
 }
 
+describe.skipIf(!DatabaseSync)("提醒邮箱 API 和 D1", () => {
+  it("兼容旧邮箱，保存和移除多个邮箱，拒绝第六个、重复或无效的地址", async () => {
+    const test = await setup();
+    const path = "/api/admin/reminder-settings";
+    const read = async () => (await test.call(path)).json();
+    expect(await read()).toMatchObject({ adminEmail: "admin@example.com", adminEmails: ["admin@example.com"] });
+    const put = (adminEmails: string[]) => test.call(path, "PUT", { adminEmails });
+    const adminEmails = ["admin@example.com", "two@example.com", "three@example.com", "four@example.com", "five@example.com"];
+    expect((await put(adminEmails)).status).toBe(200);
+    expect(await read()).toMatchObject({ adminEmail: adminEmails[0], adminEmails });
+
+    expect((await put([...adminEmails, "six@example.com"])).status).toBe(400);
+    expect((await put([adminEmails[0], "ADMIN@example.com"])).status).toBe(400);
+    expect((await put([adminEmails[0], "invalid-address"])).status).toBe(400);
+    expect(await read()).toMatchObject({ adminEmails });
+
+    expect((await put(adminEmails.slice(1, 3))).status).toBe(200);
+    expect(await read()).toMatchObject({ adminEmail: adminEmails[1], adminEmails: adminEmails.slice(1, 3) });
+    expect((await test.call(path, "PUT", { adminEmail: "legacy@example.com" })).status).toBe(200);
+    expect(await read()).toMatchObject({ adminEmail: "legacy@example.com", adminEmails: ["legacy@example.com"] });
+  });
+});
+
 describe.skipIf(!DatabaseSync)("VPS 监控 API 和 D1", () => {
   it("要求管理员权限和同源写入，支持商家查询、多个套餐和幂等添加", async () => {
     const test = await setup();
@@ -253,6 +276,8 @@ describe.skipIf(!DatabaseSync)("VPS 监控 API 和 D1", () => {
 
   it("并发轮询和 Resend 成功后 D1 写回失败使用相同邮件和幂等键", async () => {
     const test = await setup();
+    const adminEmails = ["admin@example.com", "second@example.com"];
+    expect((await test.call("/api/admin/reminder-settings", "PUT", { adminEmails })).status).toBe(200);
     await test.add();
     test.upstream.latest = 13;
     test.upstream.events = [event(planId, 13, "restock", at + 1_000)];
@@ -260,6 +285,7 @@ describe.skipIf(!DatabaseSync)("VPS 监控 API 和 D1", () => {
     const both = await Promise.allSettled([test.run(at + 60_000), test.run(at + 60_000)]);
     expect(both.filter((result) => result.status === "rejected")).toHaveLength(1);
     expect(test.messages).toHaveLength(1);
+    expect(JSON.parse(test.messages[0].body).to).toEqual(adminEmails);
     expect((await test.list()).watches[0].delivery?.status).toBe("pending");
     test.disableSentWrite(false);
     test.sql.exec("UPDATE reminder_settings SET admin_email = 'new@example.com'");

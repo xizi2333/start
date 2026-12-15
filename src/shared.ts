@@ -68,8 +68,11 @@ export interface Reminder extends Entry {
   overdue: boolean;
 }
 
+export const MAX_REMINDER_EMAILS = 5;
+
 export interface ReminderSettings {
   adminEmail: string | null;
+  adminEmails: string[];
   deliveryConfigured: boolean;
   storageReady: boolean;
   lastDelivery?: { sentAt: number; reminderCount: number } | null;

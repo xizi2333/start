@@ -63,7 +63,7 @@ function storageMissing(error: unknown) {
 
 async function emailSettings(env: ReminderEmailEnv) {
   const settings = await loadReminderSettings(env);
-  return settings.deliveryConfigured && settings.storageReady ? settings.adminEmail : null;
+  return settings.deliveryConfigured && settings.storageReady && settings.adminEmails.length ? settings.adminEmails : null;
 }
 
 function freshBaseline(product: VpsProduct, now: number): VpsProduct {
@@ -291,7 +291,7 @@ function formatPrice(price: VpsPrice | null) {
   return price ? price.currency + " " + price.amount + " / " + (VPS_PRICE_CYCLES[price.cycle] ?? price.cycle) : "价格未提供";
 }
 
-function mailBody(rows: NoticeRow[], from: string, recipient: string) {
+function mailBody(rows: NoticeRow[], from: string, recipients: string[]) {
   const lines = rows.map((row) => {
     const detail: NoticeDetails = JSON.parse(row.details);
     const title = (row.kind === "restock" ? "补货 · " : "涨价 · ") + detail.merchant + " " + detail.name;
@@ -301,7 +301,7 @@ function mailBody(rows: NoticeRow[], from: string, recipient: string) {
   });
   return JSON.stringify({
     from: "个人导航 <" + from + ">",
-    to: [recipient],
+    to: recipients,
     subject: "VPS 监控 · " + rows.length + " 项提醒",
     text: lines.map(({ title, date, price, url }) => [title, date + "（北京时间）", price, url].filter(Boolean).join("\n")).join("\n\n"),
     html: "<h1>VPS 监控提醒</h1><ul>" + lines.map(({ title, date, price, url }) =>
@@ -313,11 +313,11 @@ function mailBody(rows: NoticeRow[], from: string, recipient: string) {
 async function prepareMail(env: ReminderEmailEnv, now: number, token: string): Promise<EmailBatch | null> {
   const rows = (await env.DB.prepare("SELECT id, kind, occurred_at, details FROM vps_stock_notifications WHERE batch_id IS NULL ORDER BY occurred_at, id LIMIT 100").all<NoticeRow>()).results;
   if (!rows.length) return null;
-  const recipient = await emailSettings(env);
-  if (!recipient) return null;
+  const recipients = await emailSettings(env);
+  if (!recipients) return null;
 
   const id = crypto.randomUUID();
-  const message = mailBody(rows, env.RESEND_FROM_EMAIL!, recipient);
+  const message = mailBody(rows, env.RESEND_FROM_EMAIL!, recipients);
   const ids = JSON.stringify(rows.map((row) => row.id));
   const [recorded] = await env.DB.batch([
     env.DB.prepare("INSERT INTO vps_stock_email_batches (id, message, first_attempt_at, next_attempt_at) SELECT ?, ?, ?, ? WHERE ? = (SELECT count(*) FROM vps_stock_notifications WHERE batch_id IS NULL AND id IN (SELECT value FROM json_each(?))) AND EXISTS (SELECT 1 FROM vps_stock_state WHERE id = 1 AND lease_token = ?)")

@@ -10,6 +10,7 @@ import { checkInTiming, renewalDate, subscriptionTiming } from "./reminder-displ
 import { matchingEntries } from "./url-matching";
 import { loadPinyinSearch, searchNavigation } from "./search";
 import { applyNavigationOrder, matchesSubcategory, mergeEntryChanges, mergeVisibleOrder, visibleNavigation, type SubcategoryFilter } from "./navigation";
+import { MAX_REMINDER_EMAILS } from "./shared";
 import type { Category, Entry, EntryChanges, NavigationPayload, Reminder, ReminderSettings, Subcategory, Subscription, SubscriptionListPayload, FeedbackInbox, VisitorFeedback } from "./shared";
 
 const app = document.querySelector<HTMLElement>("#app")!;
@@ -46,7 +47,7 @@ const state: {
 } = {
   publicNavigation: null,
   navigation: null,
-  reminderSettings: { adminEmail: null, deliveryConfigured: false, storageReady: true },
+  reminderSettings: { adminEmail: null, adminEmails: [], deliveryConfigured: false, storageReady: true },
   subscriptions: [],
   subscriptionStorageReady: true,
   selectedCategory: null,
@@ -500,14 +501,24 @@ function remindersModal(): string {
   return modalShell("待签到", content);
 }
 
+function reminderEmailField(email = "", autofocus = false): string {
+  return `<div class="reminder-email-row"><label>收件邮箱<input name="adminEmails" type="email" required maxlength="254" autocomplete="email" value="${escape(email)}" ${autofocus ? "autofocus" : ""} /></label><button class="secondary-button" type="button" data-remove-email aria-label="移除此收件邮箱">移除</button></div>`;
+}
+
 function reminderSettingsModal(): string {
   const settings = state.reminderSettings;
+  const emails = settings.adminEmails.length ? settings.adminEmails : [settings.adminEmail ?? ""];
   const status = !settings.storageReady
     ? `<p class="reminder-settings-status is-warning">需要先执行数据库迁移 0007_email_reminders.sql，之后才能保存邮箱。</p>`
     : settings.deliveryConfigured
       ? `<p class="reminder-settings-status is-ready">Resend 发件配置已完成。</p>`
       : `<p class="reminder-settings-status is-warning">收件邮箱可以先保存；配置 Resend API Key 和发件域名后，邮件才会正式发送。</p>`;
-  return modalShell("签到邮件提醒", `<form id="reminder-settings-form" class="stack-form"><p class="reminder-settings-copy">每天北京时间 20:00 检查签到和订阅到期提醒。</p><label>管理员收件邮箱<input name="adminEmail" type="email" required maxlength="254" autocomplete="email" value="${escape(settings.adminEmail)}" autofocus /></label>${status}<div class="form-actions"><button class="primary-button" type="submit" ${settings.storageReady ? "" : "disabled"}>保存邮箱</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
+  return modalShell("提醒邮箱", `<form id="reminder-settings-form" class="stack-form">
+    <p class="reminder-settings-copy">签到、订阅到期及 VPS 提醒会发送到以下邮箱。</p>
+    <div class="stack-form" data-email-fields>${emails.map((email, index) => reminderEmailField(email, index === 0)).join("")}</div>
+    <div class="form-actions"><button class="secondary-button" type="button" data-add-email>添加邮箱</button><p class="reminder-settings-copy" role="status" data-email-limit hidden>已达到 ${MAX_REMINDER_EMAILS} 个收件邮箱的上限。</p></div>
+    ${status}<div class="form-actions"><button class="primary-button" type="submit" ${settings.storageReady ? "" : "disabled"}>保存邮箱</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div>
+  </form>`);
 }
 
 function reminderHubModal(): string {
@@ -520,8 +531,8 @@ function reminderHubModal(): string {
   const checkInSummary = currentReminders().length ? `${currentReminders().length} 个项目待签到` : "当前没有待签到项目";
   const emailSummary = !settings.storageReady
     ? "邮箱设置表尚未初始化"
-    : settings.adminEmail
-      ? `收件邮箱：${settings.adminEmail}`
+    : settings.adminEmails.length
+      ? settings.adminEmails.join("、")
       : "还没有设置收件邮箱";
   return modalShell("提醒中心", `<div class="reminder-hub-list">
     <article class="reminder-hub-item">
@@ -765,7 +776,7 @@ function renderLogin() {
   reminderLoading = false;
   state.navigation = null;
   state.subscriptions = [];
-  state.reminderSettings = { adminEmail: null, deliveryConfigured: false, storageReady: true };
+  state.reminderSettings = { adminEmail: null, adminEmails: [], deliveryConfigured: false, storageReady: true };
   state.isManaging = false;
   app.innerHTML = navigationShell(`<section class="auth-shell"><form id="login-form" class="auth-card"><p class="eyebrow">ADMIN ONLY</p><h1>管理员登录</h1><label class="sr-only" for="admin-password">请输入密码</label><input id="admin-password" name="password" required type="password" autocomplete="current-password" placeholder="请输入密码" autofocus /><button class="primary-button" type="submit">登录</button><a class="quiet-link" href="/">返回公开导航</a></form></section>`);
   const loginForm = app.querySelector<HTMLFormElement>("#login-form");
@@ -1424,20 +1435,38 @@ function bindFeedbackApproval() {
   });
 }
 
-function bindAdminEvents() {
-  transferUi?.bindTransfer(api, async () => { state.modal = null; selectedEntries.clear(); await renderAdmin(); notice("导航数据已导入。"); });
-  const stockPanel = app.querySelector<HTMLElement>("#vps-stock-panel");
-  if (stockPanel) vpsStockUi?.mountVpsStock(stockPanel);
-  bindFeedbackApproval();
-  bindBatchEvents();
-  app.querySelector<HTMLInputElement>("#entry-url")?.addEventListener("input", refreshDuplicateHint);
-  refreshDuplicateHint();
-  app.querySelector<HTMLFormElement>("#reminder-settings-form")?.addEventListener("submit", async (event) => {
+function bindReminderSettings() {
+  const form = app.querySelector<HTMLFormElement>("#reminder-settings-form");
+  if (!form) return;
+  const fields = form.querySelector<HTMLElement>("[data-email-fields]")!;
+  const add = form.querySelector<HTMLButtonElement>("[data-add-email]")!;
+  const limit = form.querySelector<HTMLElement>("[data-email-limit]")!;
+  const refreshControls = () => {
+    const count = fields.childElementCount;
+    add.disabled = count >= MAX_REMINDER_EMAILS;
+    limit.hidden = !add.disabled;
+    for (const remove of fields.querySelectorAll<HTMLButtonElement>("[data-remove-email]")) remove.hidden = count === 1;
+  };
+  refreshControls();
+  add.addEventListener("click", () => {
+    if (mutationPending || fields.childElementCount >= MAX_REMINDER_EMAILS) return;
+    fields.insertAdjacentHTML("beforeend", reminderEmailField());
+    refreshControls();
+    fields.lastElementChild?.querySelector("input")?.focus();
+  });
+  fields.addEventListener("click", (event) => {
+    const remove = (event.target as HTMLElement).closest("[data-remove-email]");
+    if (!remove || mutationPending || fields.childElementCount <= 1) return;
+    remove.closest(".reminder-email-row")?.remove();
+    refreshControls();
+    add.focus();
+  });
+  form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const form = event.currentTarget as HTMLFormElement;
     if (!beginMutation(form, "保存中…")) return;
     try {
-      state.reminderSettings = await api<ReminderSettings>("/api/admin/reminder-settings", { method: "PUT", body: JSON.stringify(formValue(form)) });
+      const adminEmails = new FormData(form).getAll("adminEmails");
+      state.reminderSettings = await api<ReminderSettings>("/api/admin/reminder-settings", { method: "PUT", body: JSON.stringify({ adminEmails }) });
       state.modal = null;
       notice("管理员邮箱已保存。");
       renderAdminView();
@@ -1447,6 +1476,17 @@ function bindAdminEvents() {
       endMutation(form);
     }
   });
+}
+
+function bindAdminEvents() {
+  transferUi?.bindTransfer(api, async () => { state.modal = null; selectedEntries.clear(); await renderAdmin(); notice("导航数据已导入。"); });
+  const stockPanel = app.querySelector<HTMLElement>("#vps-stock-panel");
+  if (stockPanel) vpsStockUi?.mountVpsStock(stockPanel);
+  bindFeedbackApproval();
+  bindBatchEvents();
+  app.querySelector<HTMLInputElement>("#entry-url")?.addEventListener("input", refreshDuplicateHint);
+  refreshDuplicateHint();
+  bindReminderSettings();
   app.querySelector<HTMLFormElement>("#subscription-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;

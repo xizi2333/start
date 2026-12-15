@@ -31,7 +31,7 @@ function configured(value: string | undefined): boolean {
 export function validReminderEmail(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const candidate = value.trim();
-  if (candidate.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(candidate)) return null;
+  if (candidate.length > 254 || !/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(candidate)) return null;
   return candidate;
 }
 
@@ -44,8 +44,11 @@ export async function loadReminderSettings(env: ReminderEmailEnv): Promise<Remin
   try {
     const row = await env.DB.prepare("SELECT admin_email FROM reminder_settings WHERE id = 1").first<DbRow>();
     const delivery = await env.DB.prepare("SELECT sent_at, reminder_count FROM reminder_email_deliveries ORDER BY sent_at DESC LIMIT 1").first<DbRow>();
+    // Existing single addresses are already valid one-line lists.
+    const adminEmails = row ? String(row.admin_email).split("\n").filter(Boolean) : [];
     return {
-      adminEmail: row ? String(row.admin_email) : null,
+      adminEmail: adminEmails[0] ?? null,
+      adminEmails,
       deliveryConfigured: configured(env.RESEND_API_KEY) && configured(env.RESEND_FROM_EMAIL),
       storageReady: true,
       lastDelivery: delivery ? { sentAt: Number(delivery.sent_at), reminderCount: Number(delivery.reminder_count) } : null,
@@ -54,15 +57,16 @@ export async function loadReminderSettings(env: ReminderEmailEnv): Promise<Remin
     if (!reminderStorageMissing(caught)) throw caught;
     return {
       adminEmail: null,
+      adminEmails: [],
       deliveryConfigured: configured(env.RESEND_API_KEY) && configured(env.RESEND_FROM_EMAIL),
       storageReady: false,
     };
   }
 }
 
-export async function saveReminderAdminEmail(env: ReminderEmailEnv, adminEmail: string, now = Date.now()): Promise<void> {
+export async function saveReminderAdminEmails(env: ReminderEmailEnv, adminEmails: string[], now = Date.now()): Promise<void> {
   await env.DB.prepare("INSERT INTO reminder_settings (id, admin_email, updated_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET admin_email = excluded.admin_email, updated_at = excluded.updated_at")
-    .bind(adminEmail, now).run();
+    .bind(adminEmails.join("\n"), now).run();
 }
 
 export function beijingDateKey(timestamp: number): string {
@@ -128,7 +132,7 @@ export async function sendScheduledReminderEmail(env: ReminderEmailEnv, schedule
   const deliveryDate = beijingDateKey(scheduledTime);
   const settings = await loadReminderSettings(env);
   if (!settings.storageReady) return { status: "skipped", reason: "storage-not-ready", deliveryDate };
-  if (!settings.adminEmail) return { status: "skipped", reason: "recipient-not-configured", deliveryDate };
+  if (!settings.adminEmails.length) return { status: "skipped", reason: "recipient-not-configured", deliveryDate };
   if (!configured(env.RESEND_API_KEY) || !configured(env.RESEND_FROM_EMAIL)) return { status: "skipped", reason: "resend-not-configured", deliveryDate };
 
   try {
@@ -160,7 +164,7 @@ export async function sendScheduledReminderEmail(env: ReminderEmailEnv, schedule
     },
     body: JSON.stringify({
       from: `个人导航 <${env.RESEND_FROM_EMAIL}>`,
-      to: [settings.adminEmail],
+      to: settings.adminEmails,
       subject: content.subject,
       html: content.html,
       text: content.text,
@@ -175,7 +179,7 @@ export async function sendScheduledReminderEmail(env: ReminderEmailEnv, schedule
   const sentAt = Date.now();
   await env.DB.batch([
     env.DB.prepare("INSERT OR IGNORE INTO reminder_email_deliveries (delivery_date, sent_at, recipient, reminder_count, provider_message_id) VALUES (?, ?, ?, ?, ?)")
-      .bind(deliveryDate, sentAt, settings.adminEmail, reminders.length + subscriptionReminders.length, messageId),
+      .bind(deliveryDate, sentAt, settings.adminEmails.join("\n"), reminders.length + subscriptionReminders.length, messageId),
     ...buildSubscriptionReminderUpdates(env, subscriptionReminders, sentAt),
   ]);
   return { status: "sent", deliveryDate, reminderCount: reminders.length + subscriptionReminders.length, subscriptionReminderCount: subscriptionReminders.length, messageId };

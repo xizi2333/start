@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { beijingDateKey, sendScheduledReminderEmail, type DueEmailReminder, type ReminderEmailEnv } from "../src/email-reminders";
 import type { DueSubscriptionReminder } from "../src/subscription-reminders";
 
-function database(dueReminders: DueEmailReminder[], dueSubscriptions: (DueSubscriptionReminder & { isActive?: boolean })[] = []) {
+function database(dueReminders: DueEmailReminder[], dueSubscriptions: (DueSubscriptionReminder & { isActive?: boolean })[] = [], storedEmails = "admin@example.com") {
   const sentDates = new Set<string>();
   const notifiedSubscriptionExpiry = new Map<number, string>();
   const queries: string[] = [];
@@ -16,7 +16,7 @@ function database(dueReminders: DueEmailReminder[], dueSubscriptions: (DueSubscr
           return statement;
         },
         async first() {
-          if (query.includes("FROM reminder_settings")) return { admin_email: "admin@example.com" };
+          if (query.includes("FROM reminder_settings")) return { admin_email: storedEmails };
           if (query.includes("FROM reminder_email_deliveries")) return sentDates.has(String(values[0])) ? { delivery_date: values[0] } : null;
           return null;
         },
@@ -89,6 +89,7 @@ describe("签到邮件提醒", () => {
     expect(nextDay).toMatchObject({ status: "sent", reminderCount: 2 });
     expect(fetcher).toHaveBeenCalledTimes(2);
     const payload = JSON.parse(String(requests[0].body));
+    expect(payload.to).toEqual(["admin@example.com"]);
     expect(payload.html).toContain("昨天遗漏的私密站点");
     expect(payload.html).toContain("https://private.example.com/");
     expect(new Headers(requests[0].headers).get("idempotency-key")).toBe("navigation-check-in-2026-08-27");
@@ -109,7 +110,8 @@ describe("签到邮件提醒", () => {
   it("从提醒日到逾期每天发送，续期、停用或删除后停止当前提醒", async () => {
     const subscription = { id: 7, name: "云服务会员", expiresOn: "2026-09-03", remindBeforeDays: 7, url: "https://example.com/account", note: "记得续费", isActive: true };
     const subscriptions = [subscription];
-    const { db } = database([], subscriptions);
+    const recipients = ["admin@example.com", "second@example.com"];
+    const { db } = database([], subscriptions, recipients.join("\n"));
     const requests: RequestInit[] = [];
     const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
       requests.push(init ?? {});
@@ -137,6 +139,7 @@ describe("签到邮件提醒", () => {
     expect(await sendScheduledReminderEmail(environment(db), Date.UTC(2026, 8, 28, 12), fetcher)).toMatchObject({ status: "skipped", reason: "no-overdue-reminders" });
     expect(fetcher).toHaveBeenCalledTimes(4);
     const payload = JSON.parse(String(requests[0].body));
+    expect(payload.to).toEqual(recipients);
     expect(payload.subject).toContain("订阅到期提醒");
     expect(payload.html).toContain("云服务会员");
     expect(payload.html).toContain("2026-09-03");

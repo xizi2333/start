@@ -1,5 +1,5 @@
 import { clearLoginAttempts, createSession, hasActiveSession, loginRateLimited, recordFailedLogin, revokeSession, validAdminPassword, type AuthConfig } from "./auth";
-import { loadReminderSettings, reminderStorageMissing, saveReminderAdminEmail, sendScheduledReminderEmail, validReminderEmail } from "./email-reminders";
+import { loadReminderSettings, reminderStorageMissing, saveReminderAdminEmails, sendScheduledReminderEmail, validReminderEmail } from "./email-reminders";
 import { isOverdue, nextReminderAfterCheckIn } from "./reminders";
 import { loadSubscriptions, subscriptionReminderDate, subscriptionStorageMissing } from "./subscription-reminders";
 import { textdiskAdmin, textdiskShare } from "./textdisk";
@@ -9,6 +9,7 @@ import { navigationRevision, receiveTransfer } from "./bookmark-storage";
 import { imageAdmin, imagePage, imageShare, type ImageBucket } from "./image-library";
 import { cacheEntryIcon, siteIconAdmin, siteIconFile } from "./site-icons";
 import type { Category, Entry, EntryChanges, NavigationPayload, Reminder, ReminderMode, Subcategory, SubscriptionListPayload, Visibility } from "./shared";
+import { MAX_REMINDER_EMAILS } from "./shared";
 import { normalizeTags, storedTags } from "./tags";
 import { assistantAvailable, chatWithAssistant, type AssistantEnv } from "./assistant";
 import { cleanupTransfers, transferAdmin, transferPage, transferShare, type TransferEnv } from "./file-transfer";
@@ -325,10 +326,14 @@ export async function batchEntries(env: Env, payload: Record<string, unknown>): 
 }
 
 async function updateReminderSettings(env: Env, payload: Record<string, unknown>): Promise<Response> {
-  const adminEmail = validReminderEmail(payload.adminEmail);
-  if (!adminEmail) return error("请输入有效的管理员邮箱。", 400);
+  const addresses = payload.adminEmails === undefined ? [payload.adminEmail] : payload.adminEmails;
+  if (!Array.isArray(addresses) || !addresses.length) return error("请输入有效的管理员邮箱。", 400);
+  if (addresses.length > MAX_REMINDER_EMAILS) return error(`最多可设置 ${MAX_REMINDER_EMAILS} 个收件邮箱。`, 400);
+  const adminEmails = addresses.map(validReminderEmail);
+  if (!adminEmails.every((email) => email !== null)) return error("请输入有效的管理员邮箱。", 400);
+  if (new Set(adminEmails.map((email) => email.toLowerCase())).size !== adminEmails.length) return error("收件邮箱不能重复。", 400);
   try {
-    await saveReminderAdminEmail(env, adminEmail);
+    await saveReminderAdminEmails(env, adminEmails);
     return json(await loadReminderSettings(env));
   } catch (caught) {
     if (reminderStorageMissing(caught)) return error("签到邮件设置尚未初始化，请先执行数据库迁移 0007_email_reminders.sql。", 503);
