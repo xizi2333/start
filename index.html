@@ -7,7 +7,7 @@
     <meta name="description" content="轻量、私密的个人导航与签到提醒。" />
     <link rel="icon" type="image/svg+xml" href="/navigation-icon.svg" />
     <title>个人导航</title>
-    <script>try{var t=localStorage.getItem("navigation-theme");var d=t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);var r=document.documentElement;r.dataset.theme=d?"dark":"light";var a=/^\/admin(?:\/|$)/.test(location.pathname);r.dataset.layout=localStorage.getItem(a?"navigation-admin-layout":"navigation-layout")==="compact"?"compact":"cards";var m=document.querySelector('meta[name="theme-color"]');if(m)m.content=d?"#0b1120":"#f8fafc";}catch(e){}</script>
+    <script>try{var t=localStorage.getItem("navigation-theme");var d=t==="dark"||(t!=="light"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=d?"dark":"light";var m=document.querySelector('meta[name="theme-color"]');if(m)m.content=d?"#0b1120":"#f8fafc";}catch(e){}</script>
   </head>
   <body>
     <main id="app" aria-live="polite">
@@ -15,7 +15,7 @@
         <div class="skeleton-header"></div>
         <div class="skeleton-search"></div>
         <div class="skeleton-tabs"><span></span><span></span><span></span><span></span></div>
-        <div class="skeleton-grid"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <div class="skeleton-grid"><span></span><span></span><span></span><span></span><span></span></div>
       </div>
     </main>
     <script type="module" src="/src/client.ts"></script>

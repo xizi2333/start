@@ -3,7 +3,7 @@ import { api, ApiError } from "./api";
 import { emojiPool, assignFallbackIcons } from "./icons";
 import { isImageIcon, iconFromLink, providerIconSite } from "./icon-url";
 import { browserSourceIcon, requestSiteIcon, siteIconPreview } from "./site-icon-client";
-import { appearance, currentLayout, layoutToggleMarkup, setAppearance, themeToggleMarkup } from "./appearance";
+import { themeToggleMarkup } from "./appearance";
 import { uiIcon } from "./ui-icons";
 import { matchesEntryTag, parseTagInput } from "./tags";
 import { checkInTiming, renewalDate, subscriptionTiming } from "./reminder-display";
@@ -238,37 +238,29 @@ function actionButton(label: string, action: string, id?: number, extra = "", cl
   return `<button class="${className}" type="button" data-action="${action}"${id ? ` data-id="${id}"` : ""} ${extra}>${label}</button>`;
 }
 
-function hostLabel(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./i, "");
-  } catch {
-    return "";
-  }
-}
-
 function navigationShell(content: string, admin = false): string {
   const adminTools = admin
     ? `<div class="header-actions">
-         <a href="/" class="header-link" title="查看访客公开导航">${uiIcon("globe", 15)}<span>公开页</span></a>
-         <a href="/admin/textdisk/" class="header-link">${uiIcon("fileText", 15)}<span>文本云盘</span></a>
-         <a href="/admin/images/" class="header-link">${uiIcon("image", 15)}<span>个人图床</span></a>
-         <a href="/admin/files/" class="header-link">${uiIcon("transfer", 15)}<span>文件传输</span></a>
+         <a href="/" class="header-link" title="查看访客公开导航">${uiIcon("globe", 16)}<span>访客页</span></a>
+         <a href="/admin/textdisk/" class="header-link">${uiIcon("fileText", 16)}<span>文本云盘</span></a>
+         <a href="/admin/images/" class="header-link">${uiIcon("image", 16)}<span>个人图床</span></a>
+         <a href="/admin/files/" class="header-link">${uiIcon("transfer", 16)}<span>文件传输</span></a>
          <span class="header-divider" aria-hidden="true"></span>
-         <button class="header-action ${state.isManaging ? "is-active" : ""}" type="button" data-action="toggle-manage">${uiIcon("sliders", 15)}<span>${state.isManaging ? "完成管理" : "管理"}</span></button>
+         <button class="header-action ${state.isManaging ? "is-active" : ""}" type="button" data-action="toggle-manage">${uiIcon("sliders", 16)}<span>${state.isManaging ? "完成整理" : "整理导航"}</span></button>
          <button class="header-reminder" type="button" data-action="open-reminder-hub" aria-busy="${reminderLoading}">${reminderLabel()}</button>
          <details class="header-more">
            <summary aria-label="更多管理操作">${uiIcon("more", 16)}<span>更多</span></summary>
            <div class="header-more-menu" role="menu">
-             <button class="header-more-item" type="button" role="menuitem" data-action="open-feedback">${uiIcon("message", 15)}<span>访客留言</span></button>
-             <button class="header-more-item" type="button" role="menuitem" data-action="open-transfer">${uiIcon("download", 15)}<span>导入与备份</span></button>
+             <button class="header-more-item" type="button" role="menuitem" data-action="open-feedback">${uiIcon("message", 16)}<span>访客留言</span></button>
+             <button class="header-more-item" type="button" role="menuitem" data-action="open-transfer">${uiIcon("download", 16)}<span>导入与备份</span></button>
              <div class="header-more-sep" role="separator"></div>
-             <button class="header-more-item is-danger" type="button" role="menuitem" data-action="logout">${uiIcon("logout", 15)}<span>退出登录</span></button>
+             <button class="header-more-item is-danger" type="button" role="menuitem" data-action="logout">${uiIcon("logout", 16)}<span>退出登录</span></button>
            </div>
          </details>
        </div>`
-    : `<a href="/#visitor-feedback" class="header-link header-feedback" data-open-feedback>${uiIcon("message", 15)}<span>留言建议</span></a>`;
-  const preferences = `<div class="appearance-controls">${themeToggleMarkup()}${layoutToggleMarkup()}</div>`;
-  return `<header class="site-header${admin ? " is-admin" : ""}"><a class="brand" href="${admin ? "/admin" : "/"}" aria-label="返回导航首页"><span class="brand-mark" aria-hidden="true">${uiIcon("brand", 18)}</span><span>个人导航</span>${admin ? '<span class="brand-badge">管理</span>' : ""}</a><nav aria-label="页面操作">${preferences}${adminTools}</nav></header>${content}`;
+    : `<a href="/#visitor-feedback" class="header-link header-feedback" data-open-feedback title="留言建议">${uiIcon("message", 16)}<span>留言建议</span></a>`;
+  const preferences = `<div class="appearance-controls">${themeToggleMarkup()}</div>`;
+  return `<header class="site-header${admin ? " is-admin" : ""}"><a class="brand" href="${admin ? "/admin" : "/"}" aria-label="返回导航首页"><span class="brand-mark" aria-hidden="true">${uiIcon("brand", 19)}</span><span>个人导航</span>${admin ? '<span class="brand-badge">管理</span>' : ""}</a><nav aria-label="页面操作">${preferences}${adminTools}</nav></header>${content}`;
 }
 
 function selectedCategory(navigation: NavigationPayload): Category | undefined {
@@ -298,7 +290,6 @@ function reminderIcon(entry: Entry): string {
 function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string {
   const privateNote = showPrivateNote ? entry.privateNote : null;
   const notes = privateNote ? `<span class="card-note-row"><span class="card-private-note">私密：${escape(privateNote)}</span></span>` : "";
-  const host = hostLabel(entry.url);
   const controls = managing
     ? `<div class="card-controls" aria-label="${escape(entry.title)} 的管理操作">
          <div class="card-controls-meta"><span class="visibility ${entry.visibility}">${entry.visibility === "public" ? "公开" : "私密"}</span>
@@ -310,8 +301,9 @@ function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string
     : "";
   return `<article data-entry-id="${entry.id}" class="nav-card ${managing ? "is-managing is-draggable" : ""}"${managing ? ` draggable="true" data-drag-kind="entry" data-drag-id="${entry.id}" data-drag-category-id="${entry.categoryId}"` : ""}>
     <a class="nav-card-link" href="${escape(entry.url)}" target="_blank" rel="noopener noreferrer" draggable="false">
+      ${uiIcon("arrowUpRight", 15, "card-external")}
       ${cardIcon(entry)}
-      <span class="card-content"><span class="card-title-row"><strong class="card-title">${escape(entry.title)}</strong>${uiIcon("arrowUpRight", 14, "card-external")}</span>${host ? `<span class="card-host">${escape(host)}</span>` : ""}${entryTags(entry)}${notes}</span>
+      <span class="card-content"><strong class="card-title">${escape(entry.title)}</strong>${entryTags(entry)}${notes}</span>
     </a>
     ${controls}
   </article>`;
@@ -333,10 +325,10 @@ function internalSearchPanel(navigation: NavigationPayload, admin: boolean): str
         <strong class="internal-search-result-title">${escape(entry.title)}</strong>
         <span class="internal-search-result-details"><span class="internal-search-result-meta">${escape(location)} · ${escape(entry.url)}</span>${entryTags(entry)}</span>
       </span>
-    </a><button type="button" class="control-button" data-search-result-locate="${entry.id}" aria-label="定位 ${escape(entry.title)}">定位</button>${admin && currentLayout() !== "compact" ? actionButton("编辑", "edit-entry", entry.id, `data-search-result-edit aria-label="编辑 ${escape(entry.title)}"`) : ""}</div>`;
+    </a><button type="button" class="control-button" data-search-result-locate="${entry.id}" aria-label="定位 ${escape(entry.title)}">定位</button>${admin ? actionButton("编辑", "edit-entry", entry.id, `data-search-result-edit aria-label="编辑 ${escape(entry.title)}"`) : ""}</div>`;
   }).join("");
   return `<section class="internal-search-results" aria-live="polite" aria-label="站内搜索结果">
-    <div class="internal-search-heading"><h2>站内搜索</h2><span>${results.length ? `找到 ${results.length} 个结果` : "没有找到匹配的导航站"}</span></div>
+    <div class="internal-search-heading"><h2>站内匹配结果</h2><span>${results.length ? `找到 ${results.length} 项` : "没有找到匹配的站点"}</span></div>
     ${results.length ? `<div class="internal-search-result-list">${resultItems}</div>` : `<p class="internal-search-empty">可以换个名称、网址或分类关键词试试。</p>`}
   </section>`;
 }
@@ -396,11 +388,11 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
   if (category) subcategorySelections.set(category.id, state.selectedSubcategory);
   const groupEntries = categoryEntries.filter((entry) => matchesSubcategory(entry, state.selectedSubcategory));
   const tags = new Map<string, string>();
-  if (admin) for (const entry of groupEntries) for (const tag of entry.tags ?? []) if (!tags.has(tag.toLocaleLowerCase())) tags.set(tag.toLocaleLowerCase(), tag);
+  for (const entry of groupEntries) for (const tag of entry.tags ?? []) if (!tags.has(tag.toLocaleLowerCase())) tags.set(tag.toLocaleLowerCase(), tag);
   if (!tags.has(selectedTag.toLocaleLowerCase())) selectedTag = "";
-  const entries = groupEntries.filter((entry) => !admin || matchesEntryTag(entry.tags, selectedTag));
+  const entries = groupEntries.filter((entry) => matchesEntryTag(entry.tags, selectedTag));
   if (admin) for (const id of selectedEntries) if (!entries.some((entry) => entry.id === id)) selectedEntries.delete(id);
-  const tagFilter = admin && tags.size ? `<div class="tag-filter-row"><label for="entry-tag-filter">标签筛选（当前子分类）</label><select id="entry-tag-filter"><option value="">不限标签</option>${[...tags].map(([key, tag]) => `<option value="${escape(key)}" ${key === selectedTag.toLocaleLowerCase() ? "selected" : ""}>${escape(tag)}</option>`).join("")}</select><span role="status">显示 ${entries.length} / ${groupEntries.length} 个站点</span></div>` : "";
+  const tagFilter = tags.size ? `<div class="tag-filter-row"><label class="tag-filter-label" for="entry-tag-filter">${uiIcon("tag", 15)}<span>按标签筛选</span></label><select id="entry-tag-filter"><option value="">全部标签</option>${[...tags].map(([key, tag]) => `<option value="${escape(key)}" ${key === selectedTag.toLocaleLowerCase() ? "selected" : ""}>${escape(tag)}</option>`).join("")}</select><span class="tag-filter-count" role="status">共 ${entries.length} / ${groupEntries.length} 项</span></div>` : "";
   const activeSubcategory = subcategories.find((subcategory) => subcategory.name === state.selectedSubcategory);
   const empty = category
     ? `<div class="empty-state"><h2>${activeSubcategory ? `${escape(activeSubcategory.name)} 子分类暂无站点` : state.selectedSubcategory === null && subcategories.length ? "暂无未分组站点" : `${escape(category.name)} 还没有站点`}</h2><p>${state.isManaging ? "添加站点或切换其他子分类。" : "管理员暂未在此分组添加可见内容。"}</p>${state.isManaging ? actionButton("添加站点", "new-entry", undefined, "", "primary-button") : ""}</div>`
@@ -419,7 +411,7 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
       ${subcategoryTabs}
       ${tagFilter}
       ${admin ? categoryTools(category, activeSubcategory) : ""}
-      ${admin || entries.length ? `<div class="navigation-grid" id="subcategory-panel" ${category ? `role="tabpanel" aria-labelledby="${activeSubcategory ? `subcategory-${activeSubcategory.id}` : state.selectedSubcategory === null && ungroupedCount ? "subcategory-ungrouped" : `category-${category.id}`}"` : 'aria-label="导航站点"'}>${entries.length ? entries.map((entry) => card(entry, state.isManaging, admin && currentLayout() !== "compact")).join("") : empty}</div>` : ""}
+      ${admin || entries.length ? `<div class="navigation-grid" id="subcategory-panel" ${category ? `role="tabpanel" aria-labelledby="${activeSubcategory ? `subcategory-${activeSubcategory.id}` : state.selectedSubcategory === null && ungroupedCount ? "subcategory-ungrouped" : `category-${category.id}`}"` : 'aria-label="导航站点"'}>${entries.length ? entries.map((entry) => card(entry, state.isManaging, admin)).join("") : empty}</div>` : ""}
       </div>
     </section>`
     : "";
@@ -427,13 +419,15 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
   return navigationShell(`<main>
     <section class="search-area" aria-label="站内与网页搜索">
       <form id="search-form" class="search-form">
-        <label class="sr-only" for="search-engine">选择搜索引擎</label>
-        <select id="search-engine" class="search-engine">${Object.entries(searchEngines).map(([engine, { label }]) => `<option value="${engine}"${engine === state.selectedEngine ? " selected" : ""}>${label}</option>`).join("")}</select>
+        <div class="search-engine-wrap">
+          <label class="sr-only" for="search-engine">选择搜索引擎</label>
+          <select id="search-engine" class="search-engine">${Object.entries(searchEngines).map(([engine, { label }]) => `<option value="${engine}"${engine === state.selectedEngine ? " selected" : ""}>${label}</option>`).join("")}</select>
+        </div>
         <div class="search-input-wrap">
           <label class="sr-only" for="search-query">搜索关键词</label>
           <input id="search-query" name="query" autocomplete="off" placeholder="${searchPlaceholder()}" value="${escape(state.internalSearchQuery)}" maxlength="200" />
           <kbd class="search-shortcut" aria-hidden="true"${state.internalSearchQuery ? " hidden" : ""}>/</kbd>
-          <button type="button" class="search-clear" data-clear-search aria-label="清空搜索"${state.internalSearchQuery ? "" : " hidden"}>${uiIcon("close", 15)}</button>
+          <button type="button" class="search-clear" data-clear-search aria-label="清空搜索"${state.internalSearchQuery ? "" : " hidden"}>${uiIcon("close", 16)}</button>
         </div>
         <button class="primary-button search-submit" type="submit">搜索</button>
       </form>
@@ -970,7 +964,8 @@ function bindNavigationEvents(admin: boolean) {
   app.querySelector<HTMLSelectElement>("#entry-tag-filter")?.addEventListener("change", (event) => {
     selectedTag = (event.currentTarget as HTMLSelectElement).value;
     selectedEntries.clear();
-    renderAdminView();
+    if (admin) renderAdminView();
+    else renderPublicView();
   });
   if (admin && state.isManaging) bindDragSorting();
   if (admin && state.selectedCategory !== null) {
@@ -1776,7 +1771,6 @@ async function handleAdminAction(node: HTMLButtonElement) {
     return;
   }
   if (action === "toggle-manage") {
-    if (!state.isManaging && currentLayout() === "compact") setAppearance(appearance.theme, "cards");
     selectedEntries.clear();
     state.isManaging = !state.isManaging;
     state.modal = null;
@@ -1926,12 +1920,6 @@ async function handleAdminAction(node: HTMLButtonElement) {
     endMutation(node);
   }
 }
-
-document.addEventListener("navigation-layout-change", () => {
-  if (location.pathname !== "/admin" || !state.navigation) return;
-  if (currentLayout() === "compact") { state.isManaging = false; selectedEntries.clear(); }
-  renderAdminView();
-});
 
 function boot() {
   if (location.pathname === "/admin") void renderAdmin();

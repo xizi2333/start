@@ -59,7 +59,7 @@ root.innerHTML = `
         <label>名称<input name="q" maxlength="200" type="search" placeholder="搜索文件名称"></label>
         <label>分组<select name="folder"><option value="">全部分组</option><option value="folder:">未分组</option></select></label>
         <label>状态<select name="filter"><option value="all">全部状态</option><option value="temporary">临时</option><option value="permanent">长期</option><option value="uploading">待续传</option></select></label>
-        <button type="submit" class="primary-button">${uiIcon("search", 15)}<span>查询 / 刷新</span></button>
+        <button type="submit" class="primary-button">${uiIcon("search", 16)}<span>筛选</span></button>
       </form>
       <ul id="files-list" class="files-list"></ul>
       <button id="files-more" class="secondary-button" type="button" hidden>加载更多</button>

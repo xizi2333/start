@@ -63,8 +63,8 @@
 }
 .assistant-header .assistant-avatar { width: 34px; height: 34px; border-radius: 10px; }
 .assistant-header-copy { flex: 1; min-width: 0; display: grid; gap: 1px; }
-.assistant-header h2 { margin: 0; color: var(--text); font-size: 15px; font-weight: 700; line-height: 1.25; }
-.assistant-header-copy span { color: var(--muted); font-size: 11px; line-height: 1.2; }
+.assistant-header h2 { margin: 0; color: var(--text); font-size: 16px; font-weight: 700; line-height: 1.25; }
+.assistant-header-copy span { color: var(--muted); font-size: 12px; line-height: 1.2; }
 
 .assistant-action, .assistant-examples button {
   border: 1px solid var(--border);
@@ -83,13 +83,13 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-height: 34px;
-  padding: 0 10px;
+  min-height: 36px;
+  padding: 0 11px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
 }
-.assistant-close { width: 34px; padding: 0; border-color: transparent; background: transparent; }
+.assistant-close { width: 36px; padding: 0; border-color: transparent; background: transparent; }
 
 .assistant-scroll {
   flex: 1;
@@ -100,14 +100,14 @@
   background: var(--surface-2);
 }
 
-.assistant-welcome p { margin: 2px 0 12px; color: var(--text); font-size: 15px; font-weight: 700; }
+.assistant-welcome p { margin: 2px 0 12px; color: var(--text); font-size: 16px; font-weight: 700; }
 .assistant-examples { display: grid; justify-items: start; gap: 8px; }
 .assistant-examples button {
-  min-height: 38px;
-  padding: 7px 12px;
+  min-height: 40px;
+  padding: 8px 13px;
   border-radius: var(--radius);
   text-align: left;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   line-height: 1.45;
   box-shadow: var(--shadow-xs);

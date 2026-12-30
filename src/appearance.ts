@@ -1,128 +1,91 @@
 import { uiIcon } from "./ui-icons";
 
-export type ThemePreference = "light" | "dark";
-export type LayoutPreference = "cards" | "compact";
+export type ThemePreference = "system" | "light" | "dark";
 
 const THEME_KEY = "navigation-theme";
-const PUBLIC_LAYOUT_KEY = "navigation-layout";
-const ADMIN_LAYOUT_KEY = "navigation-admin-layout";
 
 function stored(key: string): string | null {
   try { return localStorage.getItem(key); } catch { return null; }
 }
 
-function systemTheme(): ThemePreference {
+function systemIsDark(): boolean {
   try {
-    return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    return Boolean(window.matchMedia?.("(prefers-color-scheme: dark)").matches);
   } catch {
-    return "light";
+    return false;
   }
 }
 
-function resolvedTheme(): ThemePreference {
+function readThemePreference(): ThemePreference {
   const saved = stored(THEME_KEY);
-  if (saved === "dark" || saved === "light") return saved;
-  return systemTheme();
+  if (saved === "light" || saved === "dark" || saved === "system") return saved;
+  return "system";
 }
 
-export const appearance = {
-  theme: resolvedTheme(),
-  layout: (stored(PUBLIC_LAYOUT_KEY) === "compact" ? "compact" : "cards") as LayoutPreference,
-  adminLayout: (stored(ADMIN_LAYOUT_KEY) === "compact" ? "compact" : "cards") as LayoutPreference,
+export const appearance: { theme: ThemePreference } = {
+  theme: readThemePreference(),
 };
 
-const isAdmin = () => /^\/admin(?:\/|$)/.test(location.pathname);
-export const currentLayout = () => isAdmin() ? appearance.adminLayout : appearance.layout;
-
-function themeIcon() {
-  return uiIcon(appearance.theme === "dark" ? "sun" : "moon", 18);
+function resolvedDark(): boolean {
+  return appearance.theme === "dark" || (appearance.theme === "system" && systemIsDark());
 }
 
-function layoutIcon() {
-  return uiIcon(currentLayout() === "compact" ? "grid" : "list", 18);
-}
+const themeChoices: ReadonlyArray<{ value: ThemePreference; label: string; icon: "monitor" | "sun" | "moon" }> = [
+  { value: "system", label: "跟随系统", icon: "monitor" },
+  { value: "light", label: "浅色模式", icon: "sun" },
+  { value: "dark", label: "深色模式", icon: "moon" },
+];
 
-export function themeToggleMarkup() {
-  const label = appearance.theme === "dark" ? "切换到浅色模式" : "切换到深色模式";
-  return `<button type="button" class="theme-toggle" data-theme-toggle aria-label="${label}" title="${label}">${themeIcon()}</button>`;
-}
-
-export function layoutToggleMarkup() {
-  const label = currentLayout() === "compact" ? "切换到卡片视图" : "切换到紧凑列表";
-  return `<button type="button" class="layout-toggle" data-layout-toggle aria-label="${label}" title="${label}">${layoutIcon()}</button>`;
+export function themeToggleMarkup(): string {
+  return `<div class="theme-segmented" role="radiogroup" aria-label="主题模式">${themeChoices.map(({ value, label, icon }) => {
+    const active = appearance.theme === value;
+    return `<button type="button" role="radio" class="theme-segment${active ? " is-active" : ""}" data-theme-choice="${value}" aria-checked="${active}" aria-label="${label}" title="${label}">${uiIcon(icon, 16)}</button>`;
+  }).join("")}</div>`;
 }
 
 function syncToggleControls() {
-  document.querySelectorAll<HTMLButtonElement>("[data-theme-toggle]").forEach((button) => {
-    const label = appearance.theme === "dark" ? "切换到浅色模式" : "切换到深色模式";
-    button.setAttribute("aria-label", label);
-    button.title = label;
-    button.innerHTML = themeIcon();
-  });
-  document.querySelectorAll<HTMLButtonElement>("[data-layout-toggle]").forEach((button) => {
-    const label = currentLayout() === "compact" ? "切换到卡片视图" : "切换到紧凑列表";
-    button.setAttribute("aria-label", label);
-    button.title = label;
-    button.innerHTML = layoutIcon();
+  document.querySelectorAll<HTMLButtonElement>("[data-theme-choice]").forEach((button) => {
+    const active = button.dataset.themeChoice === appearance.theme;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-checked", String(active));
   });
 }
 
 function apply() {
-  const dark = appearance.theme === "dark";
+  const dark = resolvedDark();
   document.documentElement.dataset.theme = dark ? "dark" : "light";
-  document.documentElement.dataset.layout = currentLayout();
+  document.documentElement.dataset.themeMode = appearance.theme;
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0b1120" : "#f8fafc");
   syncToggleControls();
 }
 
-export function setAppearance(theme: ThemePreference, layout: LayoutPreference, persistTheme = true) {
-  const layoutChanged = currentLayout() !== layout;
+export function setTheme(theme: ThemePreference) {
   appearance.theme = theme;
-  if (isAdmin()) appearance.adminLayout = layout;
-  else appearance.layout = layout;
   try {
-    if (persistTheme) localStorage.setItem(THEME_KEY, theme);
-    localStorage.setItem(isAdmin() ? ADMIN_LAYOUT_KEY : PUBLIC_LAYOUT_KEY, layout);
+    localStorage.setItem(THEME_KEY, theme);
   } catch {
-    /* Preferences still work for this visit. */
+    /* Preference still works for this visit. */
   }
   apply();
-  if (layoutChanged) document.dispatchEvent(new CustomEvent("navigation-layout-change"));
 }
 
-// Follow OS color scheme when the user has not explicitly locked a theme preference.
 try {
   const media = window.matchMedia?.("(prefers-color-scheme: dark)");
-  media?.addEventListener?.("change", (event) => {
-    const saved = stored(THEME_KEY);
-    if (saved === "light" || saved === "dark") return;
-    appearance.theme = event.matches ? "dark" : "light";
-    apply();
+  media?.addEventListener?.("change", () => {
+    if (appearance.theme === "system") apply();
   });
 } catch { /* Ignore unsupported matchMedia listeners. */ }
 
-// Keep theme and layout synchronized across open tabs/pages.
 window.addEventListener("storage", (event) => {
   if (event.key === THEME_KEY) {
-    appearance.theme = resolvedTheme();
+    appearance.theme = readThemePreference();
     apply();
-  } else if (event.key === PUBLIC_LAYOUT_KEY || event.key === ADMIN_LAYOUT_KEY) {
-    const prev = currentLayout();
-    appearance.layout = stored(PUBLIC_LAYOUT_KEY) === "compact" ? "compact" : "cards";
-    appearance.adminLayout = stored(ADMIN_LAYOUT_KEY) === "compact" ? "compact" : "cards";
-    apply();
-    if (prev !== currentLayout()) document.dispatchEvent(new CustomEvent("navigation-layout-change"));
   }
 });
 
-// Delegation also covers the login page and does not re-render open forms.
 document.addEventListener("click", (event) => {
-  if ((event.target as Element)?.closest("[data-theme-toggle]")) {
-    setAppearance(appearance.theme === "dark" ? "light" : "dark", currentLayout(), true);
-  } else if ((event.target as Element)?.closest("[data-layout-toggle]")) {
-    const hasExplicitTheme = stored(THEME_KEY) === "light" || stored(THEME_KEY) === "dark";
-    setAppearance(appearance.theme, currentLayout() === "compact" ? "cards" : "compact", hasExplicitTheme);
-  }
+  const choice = (event.target as Element)?.closest<HTMLButtonElement>("[data-theme-choice]")?.dataset.themeChoice;
+  if (choice === "system" || choice === "light" || choice === "dark") setTheme(choice);
 });
 
 apply();

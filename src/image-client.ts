@@ -61,7 +61,7 @@ root.innerHTML = `<header class="tool-header">
       <label>搜索<input name="q" maxlength="160" type="search" placeholder="图片名称"></label>
       <label>分组<input name="folder" maxlength="80" placeholder="全部分组"></label>
       <label>访问权限<select name="visibility"><option value="all">全部</option><option value="private">私密</option><option value="shared">已开启外链</option></select></label>
-      <button type="submit" class="primary-button">${uiIcon("search", 15)}<span>查询 / 刷新</span></button>
+      <button type="submit" class="primary-button">${uiIcon("search", 16)}<span>筛选</span></button>
     </form>
     <div id="image-grid" class="image-grid"></div>
     <button id="load-more" type="button" class="secondary-button" hidden>加载更多</button>
@@ -117,7 +117,7 @@ function render() {
       <span class="badge ${image.shared ? "shared" : image.managedIcon ? "managed" : ""}">${image.managedIcon ? "随导航可见性" : image.shared ? "已开启外链" : "私密"}</span>
     </div>
     <div class="card-buttons">
-      ${image.state === "ready" ? `<button type="button" class="control-button" data-action="edit">管理</button>${image.shared ? '<button type="button" class="control-button" data-action="copy">链接</button><button type="button" class="control-button" data-action="markdown">MD</button>' : ""}<a class="control-button" href="${image.previewUrl}" download="${esc(image.name)}">下载</a>` : ""}
+      ${image.state === "ready" ? `<button type="button" class="control-button" data-action="edit">管理</button>${image.shared ? '<button type="button" class="control-button" data-action="copy">链接</button><button type="button" class="control-button" data-action="markdown">Markdown</button>' : ""}<a class="control-button" href="${image.previewUrl}" download="${esc(image.name)}">下载</a>` : ""}
       <button type="button" class="danger-control" data-action="delete">${image.state === "deleting" ? "重试删除" : "删除"}</button>
     </div>
   </article>`).join("");

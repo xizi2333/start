@@ -14,8 +14,8 @@
   -webkit-backdrop-filter: saturate(1.5) blur(16px);
 }
 .tool-header-inner {
-  width: min(1240px, calc(100% - 40px));
-  min-height: 62px;
+  width: min(1360px, calc(100% - 40px));
+  min-height: 66px;
   margin-inline: auto;
   display: flex;
   align-items: center;
@@ -25,21 +25,21 @@
 .tool-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
   min-width: 0;
 }
 .tool-back {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  min-height: 34px;
-  padding: 0 10px;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   color: var(--text-2);
   background: var(--surface);
   box-shadow: var(--shadow-xs);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
@@ -47,19 +47,19 @@
 }
 .tool-back:hover { color: var(--accent); border-color: var(--accent-border); background: var(--accent-soft); }
 .tool-sep { color: var(--border-strong); font-weight: 600; user-select: none; }
-.tool-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.tool-title { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
 .tool-title-icon {
   display: grid;
-  width: 30px;
-  height: 30px;
+  width: 34px;
+  height: 34px;
   place-items: center;
-  border-radius: 9px;
+  border-radius: 10px;
   color: var(--accent);
   background: var(--accent-soft);
   border: 1px solid var(--accent-border);
   flex-shrink: 0;
 }
-.tool-title h1 { margin: 0; color: var(--text); font-size: 16px; font-weight: 700; letter-spacing: -.015em; white-space: nowrap; }
+.tool-title h1 { margin: 0; color: var(--text); font-size: 18px; font-weight: 700; letter-spacing: -.015em; white-space: nowrap; }
 
 .tool-nav {
   display: flex;
@@ -70,7 +70,7 @@
 .tool-nav-links {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -78,13 +78,13 @@
 .tool-nav-links a {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 0 11px;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 13px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   color: var(--text-2);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
@@ -98,15 +98,15 @@
 }
 
 .tool-main {
-  width: min(1240px, calc(100% - 40px));
-  margin: 22px auto 56px;
+  width: min(1360px, calc(100% - 40px));
+  margin: 24px auto 56px;
   display: grid;
-  gap: 18px;
+  gap: 20px;
 }
 
 .panel {
   min-width: 0;
-  padding: 22px;
+  padding: 24px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -120,19 +120,19 @@
   gap: 12px 18px;
   margin-bottom: 16px;
 }
-.panel h2 { margin: 0; color: var(--text); font-size: 17px; font-weight: 700; letter-spacing: -.015em; }
-.panel-subtitle { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
-label { display: grid; gap: 6px; color: var(--text-2); font-size: 12px; font-weight: 600; }
+.panel h2 { margin: 0; color: var(--text); font-size: 18px; font-weight: 700; letter-spacing: -.015em; }
+.panel-subtitle { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+label { display: grid; gap: 7px; color: var(--text-2); font-size: 13px; font-weight: 600; }
 .check {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
 }
-.check input { width: 16px; height: 16px; min-height: 16px; margin: 0; padding: 0; }
+.check input { width: 17px; height: 17px; min-height: 17px; margin: 0; padding: 0; }
 
 #drop-zone {
   display: grid;
@@ -204,12 +204,12 @@ label { display: grid; gap: 6px; color: var(--text-2); font-size: 12px; font-wei
   margin-bottom: 18px;
 }
 .toolbar label { flex: 1 1 150px; min-width: 140px; }
-.toolbar .primary-button { min-height: 42px; }
+.toolbar .primary-button { min-height: 44px; }
 
 #status {
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
@@ -217,8 +217,8 @@ label { display: grid; gap: 6px; color: var(--text-2); font-size: 12px; font-wei
 
 .image-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 224px), 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr));
+  gap: 16px;
 }
 .image-card {
   display: flex;
@@ -254,18 +254,18 @@ label { display: grid; gap: 6px; color: var(--text-2); font-size: 12px; font-wei
 .image-preview img { max-width: 100%; max-height: 100%; object-fit: contain; transition: transform var(--dur-base) var(--ease); }
 .image-card:hover .image-preview img { transform: scale(1.03); }
 
-.image-meta { padding: 12px 13px; display: grid; gap: 5px; flex: 1; min-width: 0; }
-.image-meta strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 700; color: var(--text); }
-.image-meta span { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.image-meta { padding: 13px 14px; display: grid; gap: 6px; flex: 1; min-width: 0; }
+.image-meta strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 700; color: var(--text); }
+.image-meta span { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .image-meta .badge {
   justify-self: start;
   margin-top: 2px;
-  padding: 2px 8px;
+  padding: 2px 9px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 .image-meta .badge.shared { color: var(--success); background: var(--success-soft); border-color: var(--success-border); }
@@ -275,15 +275,15 @@ label { display: grid; gap: 6px; color: var(--text-2); font-size: 12px; font-wei
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 10px 12px;
+  padding: 11px 12px;
   border-top: 1px solid var(--border);
   background: var(--surface-2);
 }
 .card-buttons .control-button,
 .card-buttons .danger-control {
-  min-height: 32px;
-  padding: 0 9px;
-  font-size: 12px;
+  min-height: 34px;
+  padding: 0 11px;
+  font-size: 13px;
   border-radius: var(--radius-xs);
 }
 
