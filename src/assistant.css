@@ -1,10 +1,13 @@
 .assistant-widget {
-  --assistant-gap: 32px;
-  --assistant-right: max(var(--assistant-gap), calc((100vw - 1360px) / 2 - 96px));
+  --assistant-edge: clamp(28px, calc((100vw - 1360px) / 4 - 32px), 120px);
+  --assistant-gap: 28px;
   position: fixed;
   z-index: var(--z-assistant, 30);
-  right: calc(var(--assistant-right) + env(safe-area-inset-right));
-  bottom: calc(var(--assistant-gap) + env(safe-area-inset-bottom) + var(--assistant-keyboard-inset, 0px));
+  right: calc(var(--assistant-edge) + env(safe-area-inset-right));
+  bottom: calc(var(--assistant-edge) + env(safe-area-inset-bottom) + var(--assistant-keyboard-inset, 0px));
+}
+.assistant-widget:has(.assistant-panel:not([hidden])) {
+  bottom: calc(min(var(--assistant-edge), 36px) + env(safe-area-inset-bottom) + var(--assistant-keyboard-inset, 0px));
 }
 
 .assistant-launcher {
@@ -191,7 +194,7 @@
 .assistant-disclosure { margin: 0; padding: 2px 12px 10px; color: var(--muted); font-size: 11px; background: var(--surface); }
 
 @media (max-width: 600px) {
-  .assistant-widget { --assistant-gap: 16px; --assistant-right: 16px; }
+  .assistant-widget { --assistant-edge: 16px; --assistant-gap: 16px; }
   .assistant-launcher { width: 58px; height: 58px; border-radius: 18px; }
   .assistant-launcher .assistant-avatar { width: 42px; height: 42px; }
   .assistant-panel { width: calc(100vw - 2 * var(--assistant-gap) - env(safe-area-inset-right) - env(safe-area-inset-left)); }

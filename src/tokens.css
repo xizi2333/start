@@ -245,6 +245,16 @@ input:focus, select:focus, textarea:focus {
 }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
 input:disabled, select:disabled, textarea:disabled { opacity: .6; cursor: not-allowed; }
+input::-ms-reveal, input::-ms-clear { display: none; }
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px var(--surface) inset;
+  box-shadow: 0 0 0 1000px var(--surface) inset;
+  -webkit-text-fill-color: var(--text);
+  caret-color: var(--text);
+  transition: background-color 9999s ease-out 0s;
+}
 input[type="checkbox"] { accent-color: var(--primary-bg); }
 input[type="file"] { padding: 8px; cursor: pointer; }
 input[type="file"]::file-selector-button {

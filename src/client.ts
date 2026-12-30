@@ -301,12 +301,12 @@ function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string
     : "";
   return `<article data-entry-id="${entry.id}" class="nav-card ${managing ? "is-managing is-draggable" : ""}"${managing ? ` draggable="true" data-drag-kind="entry" data-drag-id="${entry.id}" data-drag-category-id="${entry.categoryId}"` : ""}>
     <a class="nav-card-link" href="${escape(entry.url)}" target="_blank" rel="noopener noreferrer" draggable="false">
-      ${uiIcon("arrowUpRight", 15, "card-external")}
+      ${entryTags(entry)}
       <span class="card-main">
         ${cardIcon(entry)}
-        <span class="card-content"><strong class="card-title" title="${escape(entry.title)}">${escape(entry.title)}</strong>${entryTags(entry)}</span>
+        <span class="card-content"><strong class="card-title" title="${escape(entry.title)}">${escape(entry.title)}</strong>${notes}</span>
       </span>
-      ${notes}
+      ${uiIcon("arrowUpRight", 15, "card-external")}
     </a>
     ${controls}
   </article>`;

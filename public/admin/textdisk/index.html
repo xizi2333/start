@@ -103,6 +103,14 @@ body {
 button, input, textarea { font: inherit; color: inherit; }
 button, a { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; }
+input::-ms-reveal, input::-ms-clear { display: none; }
+input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px var(--surface) inset;
+  box-shadow: 0 0 0 1000px var(--surface) inset;
+  -webkit-text-fill-color: var(--text);
+  caret-color: var(--text);
+  transition: background-color 9999s ease-out 0s;
+}
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ui-icon { display: inline-block; flex-shrink: 0; vertical-align: middle; }
 .tabular-nums { font-variant-numeric: tabular-nums; }

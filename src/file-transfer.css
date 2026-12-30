@@ -99,12 +99,14 @@
 .files-heading {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   flex-wrap: wrap;
   gap: 12px 18px;
-  min-height: 48px;
+  min-height: 32px;
   margin-bottom: 16px;
 }
+.files-upload .files-heading { align-items: flex-start; min-height: 52px; }
+.files-panel:not(.files-upload) { min-height: 360px; }
 .files-heading .storage-meter { visibility: hidden; }
 .files-heading .storage-meter.is-ready { visibility: visible; }
 .files-heading h2 { margin: 0; color: var(--text); font-size: 18px; font-weight: 700; letter-spacing: -.015em; }
@@ -114,7 +116,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;
   gap: 16px;
-  min-height: 176px;
+  height: 176px;
   align-items: stretch;
 }
 .files-drop {
@@ -163,15 +165,21 @@
   border-radius: var(--radius-lg);
   background: var(--surface-2);
 }
-.files-filters, .files-actions {
+.files-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
-  gap: 12px;
+  gap: 10px 12px;
 }
-.files-filters { margin-bottom: 18px; }
-.files-filters label { flex: 1 1 150px; min-width: 140px; }
-.files-filters .primary-button { min-height: 44px; }
+.files-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 104px;
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.files-filters label { min-width: 0; }
+.files-filters .primary-button { width: 100%; min-height: 44px; }
 
 .files-main label, .files-dialog label {
   display: grid;
@@ -318,7 +326,7 @@
 
 /* Responsive */
 @media (max-width: 860px) {
-  .files-upload-layout { grid-template-columns: 1fr; min-height: 0; }
+  .files-upload-layout { grid-template-columns: 1fr; height: auto; }
   .files-drop { min-height: 120px; }
 }
 
@@ -328,7 +336,7 @@
   .tool-nav { flex: 1 1 100%; justify-content: space-between; }
   .files-main { margin-top: 16px; gap: 14px; }
   .files-panel { padding: 16px; }
-  .files-filters .primary-button { width: 100%; }
+  .files-filters { grid-template-columns: 1fr; }
   .file-row { flex-direction: column; align-items: stretch; }
   .files-actions { justify-content: flex-start; }
   .storage-meter { width: 100%; }
