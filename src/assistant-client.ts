@@ -1,8 +1,9 @@
 import "./assistant.css";
 import { api, ApiError } from "./api";
+import { uiIcon } from "./ui-icons";
 import { ASSISTANT_HISTORY_ANSWER_LIMIT, ASSISTANT_HISTORY_LIMIT, ASSISTANT_QUESTION_LIMIT, type AssistantReply, type AssistantRequest } from "./shared";
 
-const avatar = '<span class="assistant-avatar" aria-hidden="true"><span class="assistant-avatar-spark"></span><span class="assistant-avatar-face"></span></span>';
+const avatar = `<span class="assistant-avatar" aria-hidden="true">${uiIcon("sparkles", 20)}</span>`;
 
 export function mountAssistant(onSessionExpired: () => void) {
   const root = document.createElement("aside");
@@ -12,9 +13,9 @@ export function mountAssistant(onSessionExpired: () => void) {
     <button class="assistant-launcher" type="button" aria-label="打开 AI 助手" title="打开 AI 助手" aria-expanded="false" aria-controls="assistant-panel">${avatar}</button>
     <section id="assistant-panel" class="assistant-panel" role="dialog" aria-labelledby="assistant-title" hidden>
       <header class="assistant-header">
-        ${avatar}<h2 id="assistant-title">AI 助手</h2>
-        <button class="assistant-action assistant-new" type="button">新对话</button>
-        <button class="assistant-action assistant-close" type="button" aria-label="收起 AI 助手" title="收起 AI 助手">×</button>
+        ${avatar}<div class="assistant-header-copy"><h2 id="assistant-title">AI 助手</h2><span>Workers AI · 导航与通用问答</span></div>
+        <button class="assistant-action assistant-new" type="button" title="开始新对话">${uiIcon("refresh", 14)}<span>新对话</span></button>
+        <button class="assistant-action assistant-close" type="button" aria-label="收起 AI 助手" title="收起 AI 助手">${uiIcon("close", 17)}</button>
       </header>
       <div class="assistant-scroll">
         <div class="assistant-welcome">
@@ -30,8 +31,8 @@ export function mountAssistant(onSessionExpired: () => void) {
       <p class="assistant-status" role="status" hidden></p>
       <form class="assistant-composer">
         <label class="sr-only" for="assistant-question">输入问题</label>
-        <textarea id="assistant-question" rows="2" maxlength="${ASSISTANT_QUESTION_LIMIT}" placeholder="输入问题" required></textarea>
-        <button class="primary-button" type="submit" disabled>发送</button>
+        <textarea id="assistant-question" rows="2" maxlength="${ASSISTANT_QUESTION_LIMIT}" placeholder="输入问题（Enter 发送，Shift+Enter 换行）" required></textarea>
+        <button class="primary-button assistant-send" type="submit" disabled aria-label="发送">${uiIcon("send", 15)}<span>发送</span></button>
       </form>
       <p class="assistant-disclosure">消息将发送至 Cloudflare Workers AI。</p>
     </section>`;

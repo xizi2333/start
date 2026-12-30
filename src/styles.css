@@ -140,7 +140,7 @@ p { color: var(--text-2); }
   color: var(--on-primary);
   background: var(--primary-bg-hover);
 }
-.header-reminder span {
+.header-reminder .reminder-badge {
   display: inline-grid;
   min-width: 19px;
   height: 19px;

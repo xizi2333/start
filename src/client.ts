@@ -112,6 +112,13 @@ document.addEventListener("keydown", (event) => {
         }
       }
     } else if (event.key === "Escape") {
+      const openMore = app.querySelector<HTMLDetailsElement>(".header-more[open]");
+      if (openMore) {
+        event.preventDefault();
+        openMore.open = false;
+        openMore.querySelector<HTMLElement>("summary")?.focus();
+        return;
+      }
       const search = app.querySelector<HTMLInputElement>("#search-query");
       if (search && document.activeElement === search && state.internalSearchQuery) {
         event.preventDefault();
@@ -157,6 +164,8 @@ app.addEventListener("error", (event) => {
 
 app.addEventListener("click", (event) => {
   const target = event.target as Element;
+  const openMore = app.querySelector<HTMLDetailsElement>(".header-more[open]");
+  if (openMore && !openMore.contains(target)) openMore.open = false;
   const edit = target.closest<HTMLButtonElement>("[data-search-result-edit]");
   if (edit) {
     void handleAdminAction(edit);
@@ -239,13 +248,24 @@ function hostLabel(url: string): string {
 
 function navigationShell(content: string, admin = false): string {
   const adminTools = admin
-    ? `<div class="header-actions"><a href="/" class="header-link">查看公开页</a>
-       <a href="/admin/files/" class="header-link">文件传输</a>
-         <button class="header-action ${state.isManaging ? "is-active" : ""}" type="button" data-action="toggle-manage">${state.isManaging ? "完成管理" : "管理"}</button>
+    ? `<div class="header-actions">
+         <a href="/" class="header-link" title="查看访客公开导航">${uiIcon("globe", 15)}<span>公开页</span></a>
+         <a href="/admin/textdisk/" class="header-link">${uiIcon("fileText", 15)}<span>文本云盘</span></a>
+         <a href="/admin/images/" class="header-link">${uiIcon("image", 15)}<span>个人图床</span></a>
+         <a href="/admin/files/" class="header-link">${uiIcon("transfer", 15)}<span>文件传输</span></a>
+         <span class="header-divider" aria-hidden="true"></span>
+         <button class="header-action ${state.isManaging ? "is-active" : ""}" type="button" data-action="toggle-manage">${uiIcon("sliders", 15)}<span>${state.isManaging ? "完成管理" : "管理"}</span></button>
          <button class="header-reminder" type="button" data-action="open-reminder-hub" aria-busy="${reminderLoading}">${reminderLabel()}</button>
-       <button class="header-link" type="button" data-action="open-feedback">访客留言</button>
-       <button class="header-link" type="button" data-action="open-transfer">导入与备份</button>
-       <button class="header-link" type="button" data-action="logout">退出</button></div>`
+         <details class="header-more">
+           <summary aria-label="更多管理操作">${uiIcon("more", 16)}<span>更多</span></summary>
+           <div class="header-more-menu" role="menu">
+             <button class="header-more-item" type="button" role="menuitem" data-action="open-feedback">${uiIcon("message", 15)}<span>访客留言</span></button>
+             <button class="header-more-item" type="button" role="menuitem" data-action="open-transfer">${uiIcon("download", 15)}<span>导入与备份</span></button>
+             <div class="header-more-sep" role="separator"></div>
+             <button class="header-more-item is-danger" type="button" role="menuitem" data-action="logout">${uiIcon("logout", 15)}<span>退出登录</span></button>
+           </div>
+         </details>
+       </div>`
     : `<a href="/#visitor-feedback" class="header-link header-feedback" data-open-feedback>${uiIcon("message", 15)}<span>留言建议</span></a>`;
   const preferences = `<div class="appearance-controls">${themeToggleMarkup()}${layoutToggleMarkup()}</div>`;
   return `<header class="site-header${admin ? " is-admin" : ""}"><a class="brand" href="${admin ? "/admin" : "/"}" aria-label="返回导航首页"><span class="brand-mark" aria-hidden="true">${uiIcon("brand", 18)}</span><span>个人导航</span>${admin ? '<span class="brand-badge">管理</span>' : ""}</a><nav aria-label="页面操作">${preferences}${adminTools}</nav></header>${content}`;
@@ -497,7 +517,7 @@ function iconPreview(icon: string | null | undefined, allowProvider = false): st
 }
 
 function iconPicker(icon: string | null | undefined): string {
-  return `<div class="icon-picker"><input id="entry-icon" name="icon" type="hidden" value="${escape(icon)}" /><div id="entry-icon-preview" class="icon-picker-preview" aria-live="polite">${iconPreview(icon)}</div><div class="icon-picker-actions"><button class="icon-picker-button" type="button" data-icon-action="find" title="重新获取站点图标" aria-label="获取站点图标">🪄</button><button class="icon-picker-button" type="button" data-icon-action="emoji" title="选择 Emoji 图标" aria-label="选择 Emoji 图标">☺</button><button class="icon-picker-button" type="button" data-icon-action="library" title="从图床选择图标" aria-label="从图床选择图标">▧</button></div></div>`;
+  return `<div class="icon-picker"><input id="entry-icon" name="icon" type="hidden" value="${escape(icon)}" /><div id="entry-icon-preview" class="icon-picker-preview" aria-live="polite">${iconPreview(icon)}</div><div class="icon-picker-actions"><button class="icon-picker-button" type="button" data-icon-action="find" title="重新获取站点图标" aria-label="获取站点图标">${uiIcon("wand", 17)}</button><button class="icon-picker-button" type="button" data-icon-action="emoji" title="选择 Emoji 图标" aria-label="选择 Emoji 图标">${uiIcon("smile", 17)}</button><button class="icon-picker-button" type="button" data-icon-action="library" title="从图床选择图标" aria-label="从图床选择图标">${uiIcon("image", 17)}</button></div></div>`;
 }
 
 function entryForm(categories: Category[]): string {
@@ -528,7 +548,7 @@ function subcategoryForm(): string {
 function remindersModal(): string {
   const reminders = configuredReminders().sort((a, b) => (a.nextReminderAt ?? Infinity) - (b.nextReminderAt ?? Infinity));
   if (!reminders.length) {
-    return modalShell("签到提醒", '<div class="reminder-empty"><h3>还没有设置签到提醒</h3><p>编辑站点时填写签到间隔即可开启提醒。</p></div>');
+    return modalShell("签到提醒", `<div class="reminder-empty"><span aria-hidden="true">${uiIcon("checkCircle", 22)}</span><h3>还没有设置签到提醒</h3><p>编辑站点时填写签到间隔即可开启提醒。</p></div>`);
   }
   const categories = new Map(state.navigation?.categories.map((category) => [category.id, category.name]));
   const now = Date.now();
@@ -595,22 +615,22 @@ function reminderHubModal(): string {
       : "还没有设置收件邮箱";
   return modalShell("提醒中心", `<div class="reminder-hub-list">
     <article class="reminder-hub-item">
-      <span class="reminder-icon" aria-hidden="true">⏳</span>
+      <span class="reminder-icon" aria-hidden="true">${uiIcon("calendar", 19)}</span>
       <div class="reminder-hub-copy"><strong>订阅提醒</strong><p>${escape(subscriptionSummary)}</p></div>
       ${actionButton("管理订阅", "open-subscriptions", undefined, "", "primary-button compact")}
     </article>
     <article class="reminder-hub-item">
-      <span class="reminder-icon" aria-hidden="true">✓</span>
+      <span class="reminder-icon" aria-hidden="true">${uiIcon("checkCircle", 19)}</span>
       <div class="reminder-hub-copy"><strong>签到提醒</strong><p>${escape(checkInSummary)}</p></div>
       ${actionButton("查看签到", "open-reminders", undefined, "", "primary-button compact")}
     </article>
     <article class="reminder-hub-item">
-      <span class="reminder-icon" aria-hidden="true">☁</span>
+      <span class="reminder-icon" aria-hidden="true">${uiIcon("server", 19)}</span>
       <div class="reminder-hub-copy"><strong>VPS 监控</strong><p>套餐补货和涨价邮件提醒</p></div>
       ${actionButton("管理监控", "open-vps-stock", undefined, "", "primary-button compact")}
     </article>
     <article class="reminder-hub-item">
-      <span class="reminder-icon" aria-hidden="true">✉</span>
+      <span class="reminder-icon" aria-hidden="true">${uiIcon("mail", 19)}</span>
       <div class="reminder-hub-copy"><strong>提醒邮箱</strong><p>${escape(emailSummary)}</p></div>
       ${actionButton("设置邮箱", "open-reminder-settings", undefined, "", "primary-button compact")}
     </article>
@@ -632,7 +652,7 @@ function reminderCount(): number {
 }
 
 function reminderLabel(): string {
-  return reminderLoading ? "提醒…" : `提醒${reminderCount() ? `<span>${reminderCount()}</span>` : ""}`;
+  return reminderLoading ? `${uiIcon("bell", 15)}<span>提醒…</span>` : `${uiIcon("bell", 15)}<span>提醒</span>${reminderCount() ? `<span class="reminder-badge">${reminderCount()}</span>` : ""}`;
 }
 
 function refreshReminderButton() {
@@ -666,7 +686,7 @@ function subscriptionsModal(): string {
             ${actionButton("删除", "delete-subscription", subscription.id, "", "danger-control")}
           </div>
         </article>`).join("")}</div>`
-      : `<div class="subscription-empty"><span aria-hidden="true">⏳</span><h3>还没有订阅</h3><p>添加会员、域名或服务的到期日期，Cron 会按时提醒你。</p></div>`
+      : `<div class="subscription-empty"><span aria-hidden="true">${uiIcon("calendar", 22)}</span><h3>还没有订阅</h3><p>添加会员、域名或服务的到期日期，Cron 会按时提醒你。</p></div>`
     : "";
   return modalShell("订阅提醒", `<div class="subscription-toolbar"><p>每天北京时间 20:00 检查，到期前按设定天数邮件提醒。</p>${actionButton("添加订阅", "new-subscription", undefined, state.subscriptionStorageReady ? "" : "disabled", "primary-button")}</div>${storageStatus}${list}`);
 }
@@ -1268,7 +1288,7 @@ function openEmojiPicker() {
   const renderPage = () => {
     const start = page * emojiPageSize;
     const pageChoices = choices.slice(start, start + emojiPageSize);
-    backdrop.innerHTML = `<section class="emoji-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="emoji-picker-title"><div class="emoji-picker-heading"><h2 id="emoji-picker-title">选择 Emoji 图标</h2><button type="button" class="emoji-picker-close" aria-label="关闭 Emoji 选择">×</button></div><div class="emoji-picker-grid">${pageChoices.map((emoji) => `<button type="button" data-emoji="${escape(emoji)}" aria-label="选择 ${escape(emoji)}">${escape(emoji)}</button>`).join("")}</div><div class="emoji-picker-pagination"><button type="button" data-emoji-page="previous" ${page === 0 ? "disabled" : ""}>上一页</button><span>${page + 1} / ${pageCount}</span><button type="button" data-emoji-page="next" ${page === pageCount - 1 ? "disabled" : ""}>下一页</button></div></section>`;
+    backdrop.innerHTML = `<section class="emoji-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="emoji-picker-title"><div class="emoji-picker-heading"><h2 id="emoji-picker-title">选择 Emoji 图标</h2><button type="button" class="emoji-picker-close" aria-label="关闭 Emoji 选择">${uiIcon("close", 17)}</button></div><div class="emoji-picker-grid">${pageChoices.map((emoji) => `<button type="button" data-emoji="${escape(emoji)}" aria-label="选择 ${escape(emoji)}">${escape(emoji)}</button>`).join("")}</div><div class="emoji-picker-pagination"><button type="button" data-emoji-page="previous" ${page === 0 ? "disabled" : ""}>上一页</button><span>${page + 1} / ${pageCount}</span><button type="button" data-emoji-page="next" ${page === pageCount - 1 ? "disabled" : ""}>下一页</button></div></section>`;
     backdrop.querySelector<HTMLButtonElement>(".emoji-picker-close")?.addEventListener("click", close);
     backdrop.querySelectorAll<HTMLButtonElement>("[data-emoji]").forEach((button) => button.addEventListener("click", () => {
       setEntryIcon(button.dataset.emoji ?? "");
@@ -1595,6 +1615,12 @@ function bindReminderSettings() {
 }
 
 function bindAdminEvents() {
+  const moreMenu = app.querySelector<HTMLDetailsElement>(".header-more");
+  if (moreMenu) {
+    moreMenu.addEventListener("click", (event) => {
+      if ((event.target as Element).closest("[data-action]")) moreMenu.open = false;
+    });
+  }
   transferUi?.bindTransfer(api, async () => { state.modal = null; selectedEntries.clear(); await renderAdmin(); notice("导航数据已导入。"); });
   const stockPanel = app.querySelector<HTMLElement>("#vps-stock-panel");
   if (stockPanel) vpsStockUi?.mountVpsStock(stockPanel);

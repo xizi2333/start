@@ -1,11 +1,12 @@
 import { api } from "./api";
+import { uiIcon } from "./ui-icons";
 import type { LibraryImage } from "./image-library";
 
 export function openImagePicker(onSelect:(url:string)=>void,trigger:HTMLElement) {
   if(document.querySelector(".emoji-picker-backdrop"))return;
   const esc=(v:string)=>v.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]!);
   const backdrop=document.createElement("div");backdrop.className="emoji-picker-backdrop";
-  backdrop.innerHTML=`<section class="emoji-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="hosted-icon-title"><div class="emoji-picker-heading"><h2 id="hosted-icon-title">图床图标</h2><button type="button" class="emoji-picker-close" aria-label="关闭图床选择">×</button></div><p class="form-hint">仅显示已开启外链的图片。<a href="/admin/images/" target="_blank" rel="noopener">打开图床上传 / 开启外链</a></p><form class="hosted-icon-search"><label class="sr-only" for="hosted-icon-query">搜索图片</label><input id="hosted-icon-query" placeholder="搜索图片名称" maxlength="160"><button type="submit" class="secondary-button">查询 / 刷新</button></form><p class="hosted-icon-status" role="status"></p><div class="hosted-icon-grid"></div><button type="button" class="secondary-button hosted-icon-more" hidden>加载更多</button></section>`;
+  backdrop.innerHTML=`<section class="emoji-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="hosted-icon-title"><div class="emoji-picker-heading"><h2 id="hosted-icon-title">图床图标</h2><button type="button" class="emoji-picker-close" aria-label="关闭图床选择">${uiIcon("close", 17)}</button></div><p class="form-hint">仅显示已开启外链的图片。<a href="/admin/images/" target="_blank" rel="noopener">打开图床上传 / 开启外链</a></p><form class="hosted-icon-search"><label class="sr-only" for="hosted-icon-query">搜索图片</label><input id="hosted-icon-query" placeholder="搜索图片名称" maxlength="160"><button type="submit" class="secondary-button">查询 / 刷新</button></form><p class="hosted-icon-status" role="status"></p><div class="hosted-icon-grid"></div><button type="button" class="secondary-button hosted-icon-more" hidden>加载更多</button></section>`;
   const parent=document.querySelector<HTMLElement>(".modal-card");if(parent)parent.inert=true;
   const close=()=>{backdrop.remove();if(parent)parent.inert=false;trigger.focus();};
   backdrop.querySelector<HTMLButtonElement>(".emoji-picker-close")!.onclick=close;

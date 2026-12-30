@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { uiIcon } from "./ui-icons";
 import { VPS_PRICE_CYCLES, VPS_SEARCH_CYCLES, type VpsPrice, type VpsProduct, type VpsStockOverview, type VpsStockStatus, type VpsWatch } from "./shared";
 
 const endpoint = "/api/admin/vps-stock";
@@ -40,7 +41,7 @@ function watchCard(watch: VpsWatch, emailReady: boolean) {
 export function mountVpsStock(root: HTMLElement) {
   root.innerHTML = `<div class="vps-stock-toolbar">
       <p data-vps-health class="reminder-settings-copy" role="status">正在加载关注列表…</p>
-      <button type="button" class="control-button" data-vps-refresh>刷新</button>
+      <button type="button" class="control-button" data-vps-refresh>${uiIcon("refresh", 14)}<span>刷新</span></button>
     </div>
     <p data-vps-error class="vps-stock-error" role="alert" hidden></p>
     <form data-search-form class="stack-form vps-stock-search">
