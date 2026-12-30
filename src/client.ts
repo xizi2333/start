@@ -300,7 +300,7 @@ function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string
        </div>`
     : "";
   return `<article data-entry-id="${entry.id}" class="nav-card ${managing ? "is-managing is-draggable" : ""}"${managing ? ` draggable="true" data-drag-kind="entry" data-drag-id="${entry.id}" data-drag-category-id="${entry.categoryId}"` : ""}>
-    <a class="nav-card-link${privateNote ? " has-note" : ""}" href="${escape(entry.url)}" target="_blank" rel="noopener noreferrer" draggable="false">
+    <a class="nav-card-link" href="${escape(entry.url)}" target="_blank" rel="noopener noreferrer" draggable="false">
       ${uiIcon("arrowUpRight", 15, "card-external")}
       <span class="card-main">
         ${cardIcon(entry)}
@@ -371,7 +371,7 @@ function categoryTools(category: Category | undefined, subcategory: Subcategory 
       <span class="toolbar-sep" aria-hidden="true"></span>
       ${actionButton("新建子分类", "new-subcategory")}
       ${subcategory ? actionButton("编辑子分类", "edit-subcategory", subcategory.id) : ""}
-      ${subcategory ? actionButton("删除子分类", "delete-subcategory", subcategory.id, subcategoryHasEntries ? 'disabled title="请先移动或删除组内站点"' : "", "danger-control") : ""}
+      ${subcategory ? actionButton("删除子分类", "delete-subcategory", subcategory.id, subcategoryHasEntries ? 'disabled title="请先移动或删除子分类内站点"' : "", "danger-control") : ""}
       <span class="toolbar-sep" aria-hidden="true"></span>
       ${actionButton("新建分类", "new-category")}
       ${actionButton("编辑分类", "edit-category", category.id)}
@@ -592,7 +592,6 @@ function reminderSettingsModal(): string {
       ? `<p class="reminder-settings-status is-ready">Resend 发件配置已完成。</p>`
       : `<p class="reminder-settings-status is-warning">收件邮箱可以先保存；配置 Resend API Key 和发件域名后，邮件才会正式发送。</p>`;
   return modalShell("提醒邮箱", `<form id="reminder-settings-form" class="stack-form">
-    <p class="reminder-settings-copy">保存邮箱后，可单独向该地址发送测试邮件。</p>
     <div class="stack-form" data-email-fields>${recipients.map((recipient, index) => reminderEmailField(recipient, index === 0)).join("")}</div>
     <div class="form-actions"><button class="secondary-button" type="button" data-add-email>添加邮箱</button><p class="reminder-settings-copy" role="status" data-email-limit hidden>已达到 ${MAX_REMINDER_EMAILS} 个收件邮箱的上限。</p></div>
     ${status}<div class="form-actions"><button class="primary-button" type="submit" ${settings.storageReady ? "" : "disabled"}>保存邮箱</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div>
@@ -652,7 +651,7 @@ function reminderCount(): number {
 }
 
 function reminderLabel(): string {
-  return reminderLoading ? `${uiIcon("bell", 15)}<span>提醒…</span>` : `${uiIcon("bell", 15)}<span>提醒</span>${reminderCount() ? `<span class="reminder-badge">${reminderCount()}</span>` : ""}`;
+  return `${uiIcon("bell", 16)}<span>提醒</span>${!reminderLoading && reminderCount() ? `<span class="reminder-badge">${reminderCount()}</span>` : ""}`;
 }
 
 function refreshReminderButton() {
@@ -1446,7 +1445,7 @@ function bindBatchEvents() {
 }
 
 function feedbackForm(): string {
-  return modalShell("留言建议", `<form id="feedback-form" class="stack-form"><label>留言<textarea name="message" maxlength="2000" rows="4">${escape(feedbackDraft.message)}</textarea></label><label>站点名称<input name="siteTitle" maxlength="120" value="${escape(feedbackDraft.siteTitle)}" /></label><label>站点链接<input name="siteUrl" type="url" maxlength="2000" value="${escape(feedbackDraft.siteUrl)}" /></label><label class="feedback-honeypot" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off" value="" /></label><div class="form-actions"><button class="primary-button" type="submit">提交</button></div><p class="feedback-success" role="status">${escape(feedbackSuccess)}</p></form>`);
+  return modalShell("留言建议", `<form id="feedback-form" class="stack-form"><label>留言<textarea name="message" maxlength="2000" rows="4">${escape(feedbackDraft.message)}</textarea></label><div class="form-two"><label>站点名称<input name="siteTitle" maxlength="120" value="${escape(feedbackDraft.siteTitle)}" /></label><label>站点链接<input name="siteUrl" type="url" maxlength="2000" value="${escape(feedbackDraft.siteUrl)}" /></label></div><label class="feedback-honeypot" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off" value="" /></label><div class="form-actions"><button class="primary-button" type="submit">提交</button></div><p class="feedback-success" role="status">${escape(feedbackSuccess)}</p></form>`);
 }
 
 function bindGuestFeedback() {
@@ -1492,7 +1491,7 @@ function feedbackApprovalForm(): string {
   const item = reviewingFeedback;
   if (!item) return feedbackInboxModal();
   const categories = state.navigation?.categories ?? [];
-  return modalShell("审核并加入站点", `<form id="feedback-approval-form" class="stack-form"><p class="feedback-message">访客留言：${escape(item.message)}</p><p class="form-hint">留言不会展示在导航中。请确认站点信息和可见性后再加入。</p><label>站点名称<input name="title" maxlength="120" required value="${escape(item.siteTitle)}" autofocus /></label><label>链接 URL<input id="entry-url" name="url" type="url" maxlength="2000" required value="${escape(item.siteUrl)}" aria-describedby="duplicate-hint" /></label><div id="duplicate-hint" class="duplicate-hint" role="status"></div><label>目标分类<select id="feedback-category" name="categoryId" required>${categories.map((category) => `<option value="${category.id}">${escape(category.name)}（${category.visibility === "public" ? "公开" : "私密"}）</option>`).join("")}</select></label><label>子分类<select id="feedback-subcategory" name="subcategory">${subcategoryOptions(categories[0]?.id, null)}</select></label><label>访客可见性<select name="visibility"><option value="private">私密</option><option value="public">公开</option></select></label><p class="form-hint">只有公开分类下、已分组的公开站点会展示给访客。${categories.length ? "" : "请先关闭弹窗，在管理模式中新建分类。"}</p><div class="form-actions"><button class="primary-button" type="submit" ${categories.length ? "" : "disabled"}>批准并加入导航</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
+  return modalShell("审核并加入站点", `<form id="feedback-approval-form" class="stack-form"><p class="feedback-message">访客留言：${escape(item.message)}</p><label>站点名称<input name="title" maxlength="120" required value="${escape(item.siteTitle)}" autofocus /></label><label>链接 URL<input id="entry-url" name="url" type="url" maxlength="2000" required value="${escape(item.siteUrl)}" aria-describedby="duplicate-hint" /></label><div id="duplicate-hint" class="duplicate-hint" role="status"></div><div class="form-two"><label>目标分类<select id="feedback-category" name="categoryId" required>${categories.map((category) => `<option value="${category.id}">${escape(category.name)}（${category.visibility === "public" ? "公开" : "私密"}）</option>`).join("")}</select></label><label>子分类<select id="feedback-subcategory" name="subcategory">${subcategoryOptions(categories[0]?.id, null)}</select></label></div><label>访客可见性<select name="visibility"><option value="private">私密</option><option value="public">公开</option></select></label><p class="form-hint">留言不会公开；仅公开分类下已分组的公开站点对访客可见。${categories.length ? "" : "请先在整理模式中新建分类。"}</p><div class="form-actions"><button class="primary-button" type="submit" ${categories.length ? "" : "disabled"}>批准并加入导航</button><button type="button" class="secondary-button" data-action="close-modal">取消</button></div></form>`);
 }
 
 function removeReviewedFeedback(id: number) {

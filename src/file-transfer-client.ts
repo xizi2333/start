@@ -31,7 +31,7 @@ root.innerHTML = `
           <h2 id="files-upload-title">上传文件</h2>
           <p class="files-subtitle">保留原件 · 断点续传 · 单文件 ≤ 5 GiB</p>
         </div>
-        <div id="files-usage-wrap" class="storage-meter" hidden>
+        <div id="files-usage-wrap" class="storage-meter">
           <div class="storage-meter-label"><span id="files-usage"></span><span id="files-usage-pct"></span></div>
           <div class="storage-meter-track"><div id="files-usage-fill" class="storage-meter-fill"></div></div>
         </div>
@@ -152,7 +152,7 @@ function renderUsage(usedBytes: number, limitBytes: number) {
   fill.style.width = `${pct.toFixed(1)}%`;
   fill.classList.toggle("is-warning", pct >= 80 && pct < 95);
   fill.classList.toggle("is-danger", pct >= 95);
-  wrap.hidden = false;
+  wrap.classList.add("is-ready");
 }
 
 function renderFiles() {
@@ -177,7 +177,7 @@ function renderFiles() {
         <button type="button" class="danger-control" data-action="delete">${file.state === "uploading" ? "取消任务" : file.state === "deleting" ? "重试清理" : "删除"}</button>
       </div>
     </li>`;
-  }).join("") : '<li class="files-empty"><strong>暂无符合条件的文件</strong><span>可通过上方区域上传文件或调整筛选条件。</span></li>';
+  }).join("") : '<li class="files-empty"><strong>暂无符合条件的文件</strong></li>';
   more.hidden = !cursor;
 }
 

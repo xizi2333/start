@@ -643,32 +643,35 @@ button { cursor: pointer; }
   flex: 1;
   display: grid;
   place-items: center;
-  padding: 32px 24px;
+  padding: 36px 24px;
 }
 .empty-card {
+  width: min(560px, 100%);
   display: flex;
   align-items: center;
-  gap: 18px;
-  padding: 22px 26px;
+  gap: 26px;
+  padding: 38px 42px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: 22px;
   background: var(--surface);
   box-shadow: var(--shadow-sm);
 }
 #empty-state .empty-icon {
   display: grid;
   place-items: center;
-  width: 52px;
-  height: 52px;
+  width: 68px;
+  height: 68px;
   flex-shrink: 0;
-  border-radius: 14px;
+  border-radius: 18px;
   color: var(--accent);
   background: var(--accent-soft);
   border: 1px solid var(--accent-border);
 }
-.empty-body { display: grid; gap: 12px; text-align: left; }
-#empty-state h3 { font-size: 17px; font-weight: 700; color: var(--text); }
-#empty-state .empty-cta { display: flex; gap: 10px; flex-wrap: wrap; }
+.empty-body { display: grid; gap: 18px; text-align: left; }
+#empty-state h3 { font-size: 20px; font-weight: 700; color: var(--text); }
+#empty-state .empty-cta { display: flex; gap: 12px; flex-wrap: wrap; }
+#empty-state .btn-primary,
+#empty-state .btn { min-height: 46px; padding: 0 22px; font-size: 15px; }
 
 /* ===== SHARE PANEL ===== */
 #share-panel {
@@ -928,7 +931,7 @@ button { cursor: pointer; }
 }
 
 @media (max-width: 560px) {
-  .empty-card { flex-direction: column; text-align: center; }
+  .empty-card { flex-direction: column; padding: 28px 24px; gap: 18px; text-align: center; }
   .empty-body { justify-items: center; text-align: center; }
   .input-group { flex-direction: column; }
   .input-group input, .input-group .btn-primary { width: 100%; }
@@ -1034,7 +1037,7 @@ button { cursor: pointer; }
     <div id="empty-state">
       <div class="empty-card">
         <div class="empty-icon" aria-hidden="true">
-          <svg class="ui-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
+          <svg class="ui-icon" viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
         </div>
         <div class="empty-body">
           <h3>选择或新建文件</h3>

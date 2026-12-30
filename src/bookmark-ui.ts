@@ -14,13 +14,16 @@ const stamp = () => new Date().toISOString().replace(/[:.]/g, "-");
 
 export function transferMarkup() {
   return `<div id="transfer-panel" class="stack-form">
-    <section class="stack-form"><h3>导出与备份</h3><label class="transfer-check"><input type="checkbox" id="export-private">HTML 包含私密及未分组站点</label>
-    <div class="form-actions"><button type="button" class="secondary-button" id="export-html">${uiIcon("download", 14)}<span>导出 HTML</span></button><button type="button" class="secondary-button" id="export-json">${uiIcon("download", 14)}<span>下载 JSON 备份</span></button></div>
-    <p class="form-hint">JSON 包含全部导航分类、站点、排序、公开及私密备注和签到状态。文件包含私密数据；不包含留言、订阅、文本分享、图床文件及其管理记录、邮件设置或登录凭据。</p></section>
-    <section class="stack-form"><h3>导入与恢复</h3><label>选择文件<input id="transfer-file" type="file" accept=".html,.htm,.json"></label>
-    <label>恢复方式<select id="transfer-mode"><option value="merge">合并：保留现有数据，追加站点</option><option value="replace">覆盖：用 JSON 替换全部导航数据</option></select></label>
-    <label class="transfer-check"><input type="checkbox" id="transfer-duplicates">仍添加重复网址（默认跳过）</label>
-    <button type="button" class="secondary-button" id="transfer-preview">预览文件</button><div id="transfer-summary"></div></section>
+    <div class="transfer-grid">
+      <section class="stack-form"><h3>导出与备份</h3><label class="transfer-check"><input type="checkbox" id="export-private">HTML 包含私密及未分组站点</label>
+      <div class="form-actions"><button type="button" class="secondary-button" id="export-html">${uiIcon("download", 14)}<span>导出 HTML</span></button><button type="button" class="secondary-button" id="export-json">${uiIcon("download", 14)}<span>下载 JSON 备份</span></button></div>
+      <p class="form-hint">JSON 仅含导航分类、站点、备注与签到状态，不含文件、留言、订阅与登录凭据，请按私密数据保管。</p></section>
+      <section class="stack-form"><h3>导入与恢复</h3><label>选择文件<input id="transfer-file" type="file" accept=".html,.htm,.json"></label>
+      <label>恢复方式<select id="transfer-mode"><option value="merge">合并：保留现有数据，追加站点</option><option value="replace">覆盖：用 JSON 替换全部导航数据</option></select></label>
+      <label class="transfer-check"><input type="checkbox" id="transfer-duplicates">仍添加重复网址（默认跳过）</label>
+      <div class="form-actions"><button type="button" class="secondary-button" id="transfer-preview">预览文件</button></div></section>
+    </div>
+    <div id="transfer-summary"></div>
     <p id="transfer-status" role="status" aria-live="polite"></p></div>`;
 }
 

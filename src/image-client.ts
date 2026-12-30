@@ -34,7 +34,7 @@ root.innerHTML = `<header class="tool-header">
         <h2 id="upload-title">上传图片</h2>
         <p class="panel-subtitle">默认私密 · PNG / JPEG / GIF / WebP / ICO · 单张 ≤ 10 MB</p>
       </div>
-      <div id="image-usage-wrap" class="storage-meter" hidden>
+      <div id="image-usage-wrap" class="storage-meter">
         <div class="storage-meter-label"><span id="image-usage"></span><span id="image-usage-pct"></span></div>
         <div class="storage-meter-track"><div id="image-usage-fill" class="storage-meter-fill"></div></div>
       </div>
@@ -109,7 +109,7 @@ function renderUsage({ usedBytes, limitBytes }: { usedBytes: number; limitBytes:
   fill.classList.toggle("is-warning", pct >= 80 && pct < 95);
   fill.classList.toggle("is-danger", pct >= 95);
   wrap.title = `已用 ${(usedBytes / 1024 ** 2).toFixed(2)} MiB / ${(limitBytes / 1024 ** 3).toFixed(2)} GiB（含站点图标）`;
-  wrap.hidden = false;
+  wrap.classList.add("is-ready");
 }
 
 function render() {
@@ -126,7 +126,7 @@ function render() {
     </div>
   </article>`).join("");
   el("load-more").hidden = !cursor;
-  if (!items.length) el("image-grid").innerHTML = '<div class="empty"><strong>暂无图片</strong><span>拖拽或点击上方区域上传你的第一张图片。</span></div>';
+  if (!items.length) el("image-grid").innerHTML = '<div class="empty"><strong>暂无图片</strong></div>';
 }
 
 async function load(append = false) {

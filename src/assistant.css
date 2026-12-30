@@ -1,8 +1,9 @@
 .assistant-widget {
-  --assistant-gap: 34px;
+  --assistant-gap: 32px;
+  --assistant-right: max(var(--assistant-gap), calc((100vw - 1360px) / 2 - 96px));
   position: fixed;
   z-index: var(--z-assistant, 30);
-  right: calc(var(--assistant-gap) + env(safe-area-inset-right));
+  right: calc(var(--assistant-right) + env(safe-area-inset-right));
   bottom: calc(var(--assistant-gap) + env(safe-area-inset-bottom) + var(--assistant-keyboard-inset, 0px));
 }
 
@@ -190,7 +191,7 @@
 .assistant-disclosure { margin: 0; padding: 2px 12px 10px; color: var(--muted); font-size: 11px; background: var(--surface); }
 
 @media (max-width: 600px) {
-  .assistant-widget { --assistant-gap: 16px; }
+  .assistant-widget { --assistant-gap: 16px; --assistant-right: 16px; }
   .assistant-launcher { width: 58px; height: 58px; border-radius: 18px; }
   .assistant-launcher .assistant-avatar { width: 42px; height: 42px; }
   .assistant-panel { width: calc(100vw - 2 * var(--assistant-gap) - env(safe-area-inset-right) - env(safe-area-inset-left)); }
