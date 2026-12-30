@@ -229,6 +229,9 @@ html{font-size:15px;}
 .font-size-ctrl{margin-left:0;}
 }
 @media(max-width:480px){
+#top-nav{padding:0 8px;}
+#nav-left,#nav-right{gap:4px;}
+#nav-right .nav-btn{padding:0 5px;font-size:12px;}
 .input-group{flex-direction:column;}
 .input-group input,.input-group .btn-primary{width:100%;}
 .tree-list.nested{padding-left:12px;}
@@ -251,6 +254,8 @@ html{font-size:15px;}
     <div id="nav-title">文本云盘</div>
   </div>
   <div id="nav-right">
+    <a class="nav-btn" href="/admin/images/">个人图床</a>
+    <a class="nav-btn" href="/admin/files/">文件传输</a>
     <button class="nav-btn logout" onclick="logout()" title="退出登录">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px;"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
     </button>

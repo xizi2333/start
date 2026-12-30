@@ -9,6 +9,10 @@ const root = document.querySelector<HTMLElement>("#files-app")!;
 root.innerHTML = `
   <header class="files-header">
     <div><a href="/admin" class="header-link">← 返回导航管理</a><h1>文件传输</h1></div>
+    <nav aria-label="管理工具">
+      <a class="header-link" href="/admin/textdisk/">文本云盘</a>
+      <a class="header-link" href="/admin/images/">个人图床</a>
+    </nav>
     ${themeToggleMarkup()}
   </header>
   <main class="files-main">

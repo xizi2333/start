@@ -516,9 +516,9 @@ p { color: var(--text-2); }
 .reminder-hub-item .primary-button, .reminder-item .primary-button { white-space: nowrap; }
 .reminder-icon { display: grid; width: 42px; height: 42px; place-items: center; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; color: var(--accent); background: var(--surface); font-size: 20px; }
 .reminder-icon img { width: 26px; height: 26px; object-fit: contain; }
-.reminder-item > div { min-width: 0; }
+.reminder-item > div { min-width: 0; overflow-wrap: anywhere; }
 .reminder-item p { margin: 3px 0; color: var(--muted); font-size: 12px; }
-.reminder-item .reminder-timing { color: var(--danger); font-weight: 700; }
+.reminder-item:has([data-action="check-in"]:not([hidden])) .reminder-timing { color: var(--danger); font-weight: 700; }
 .reminder-item a { color: var(--accent); font-size: 12px; font-weight: 700; text-decoration: none; }
 .reminder-item a:hover { text-decoration: underline; }
 .subscription-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); }

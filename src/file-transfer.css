@@ -5,6 +5,7 @@
 
 .files-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -12,7 +13,11 @@
 }
 
 .files-header h1 { margin: 4px 0 0; font-size: clamp(25px, 4vw, 34px); }
-.files-header .header-link { padding-inline: 0; }
+.files-header > div .header-link { padding-inline: 0; }
+.files-header nav { display: flex; margin-left: auto; }
+@media (max-width: 440px) {
+  .files-header nav { order: 1; width: 100%; }
+}
 .files-main { display: grid; gap: 18px; padding-bottom: 36px; }
 
 .files-panel {

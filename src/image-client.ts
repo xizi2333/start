@@ -8,7 +8,9 @@ const esc=(v:unknown)=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&l
 const size=(n:number)=>n<1024*1024?`${(n/1024).toFixed(1)} KB`:`${(n/1024/1024).toFixed(1)} MB`;
 let items:LibraryImage[]=[],cursor:string|null=null,generation=0,uploading=false,mutating=false;
 let retryFiles:File[]=[];
-root.innerHTML=`<header><a href="/admin" class="back">← 返回导航</a><h1>个人图床</h1><a href="/admin/textdisk/">文本云盘</a></header>
+root.innerHTML=`<header><a href="/admin" class="back">← 返回导航</a><h1>个人图床</h1>
+  <nav aria-label="管理工具"><a href="/admin/textdisk/">文本云盘</a><a href="/admin/files/">文件传输</a></nav>
+</header>
 <main><section class="panel upload-panel"><div><h2>上传图片</h2><p>默认私密 · PNG / JPEG / GIF / WebP / ICO · 每张最多 10 MB</p></div>
 <p id="image-usage" hidden></p>
 <div id="drop-zone" tabindex="0" role="button" aria-label="选择或拖拽图片上传"><strong>拖拽图片到这里，或点击选择</strong><span>也可以粘贴剪贴板中的图片；每批最多 20 张</span></div>

@@ -296,7 +296,8 @@ dialog::backdrop { background: var(--backdrop); backdrop-filter: blur(6px); -web
   main { padding: 0 12px; margin-top: 14px; }
   .panel { padding: 16px; }
   header { padding: 10px 14px; gap: 10px; }
-  header h1 { font-size: 17px; }
+  header h1 { font-size: 17px; white-space: nowrap; }
+  header nav { margin-left: auto; }
   .image-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .image-preview { height: 124px; }
   .image-meta, .card-buttons { padding: 9px; }

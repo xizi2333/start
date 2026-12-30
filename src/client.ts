@@ -1,6 +1,5 @@
 import "./styles.css";
 import { api, ApiError } from "./api";
-import { isOverdue } from "./reminders";
 import { emojiPool, assignFallbackIcons } from "./icons";
 import { isImageIcon, iconFromLink, providerIconSite } from "./icon-url";
 import { browserSourceIcon, requestSiteIcon, siteIconPreview } from "./site-icon-client";
@@ -11,7 +10,7 @@ import { matchingEntries } from "./url-matching";
 import { loadPinyinSearch, searchNavigation } from "./search";
 import { applyNavigationOrder, matchesSubcategory, mergeEntryChanges, mergeVisibleOrder, visibleNavigation, type SubcategoryFilter } from "./navigation";
 import { ALL_REMINDER_EMAIL_TYPES, MAX_REMINDER_EMAILS, REMINDER_EMAIL_TYPES } from "./shared";
-import type { Category, Entry, EntryChanges, NavigationPayload, Reminder, ReminderRecipient, ReminderSettings, Subcategory, Subscription, SubscriptionListPayload, FeedbackInbox, VisitorFeedback } from "./shared";
+import type { Category, Entry, EntryChanges, NavigationPayload, ReminderRecipient, ReminderSettings, Subcategory, Subscription, SubscriptionListPayload, FeedbackInbox, VisitorFeedback } from "./shared";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 let assistant: ReturnType<typeof import("./assistant-client").mountAssistant> | undefined;
@@ -492,13 +491,32 @@ function subcategoryForm(): string {
 }
 
 function remindersModal(): string {
-  const content = currentReminders().length
-    ? `<div class="reminder-list">${currentReminders().map((reminder) => {
-      const due = reminder.nextReminderAt ? new Date(reminder.nextReminderAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", month: "short", day: "numeric", ...(reminder.reminderMode === "calendar" ? {} : { hour: "2-digit", minute: "2-digit", hour12: false }) }) : "今天";
-      return `<article class="reminder-item"><span class="reminder-icon">${reminderIcon(reminder)}</span><div><strong>${escape(reminder.title)}</strong><p>${escape(reminder.categoryName)} · ${due}（北京时间）</p><p class="reminder-timing" data-check-in-time="${reminder.nextReminderAt ?? Date.now()}" data-check-in-mode="${reminder.reminderMode}">${checkInTiming(reminder.nextReminderAt ?? Date.now(), Date.now(), reminder.reminderMode)}</p><a href="${escape(reminder.url)}" target="_blank" rel="noopener noreferrer">打开站点 ↗</a></div>${actionButton("完成签到", "check-in", reminder.id, "", "primary-button compact")}</article>`;
-    }).join("")}</div>`
-    : `<div class="reminder-empty"><span aria-hidden="true">✓</span><h3>暂时没有待签到项目</h3></div>`;
-  return modalShell("待签到", content);
+  const reminders = configuredReminders().sort((a, b) => (a.nextReminderAt ?? Infinity) - (b.nextReminderAt ?? Infinity));
+  if (!reminders.length) {
+    return modalShell("签到提醒", '<div class="reminder-empty"><h3>还没有设置签到提醒</h3><p>编辑站点时填写签到间隔即可开启提醒。</p></div>');
+  }
+  const categories = new Map(state.navigation?.categories.map((category) => [category.id, category.name]));
+  const now = Date.now();
+  const items = reminders.map((entry) => {
+    const next = entry.nextReminderAt;
+    const interval = entry.reminderIntervalDays ? `每 ${entry.reminderIntervalDays} ${entry.reminderMode === "calendar" ? "天" : "小时"}` : "";
+    const group = [categories.get(entry.categoryId), entry.subcategory].filter(Boolean).join(" / ");
+    const schedule = next === null ? "暂无提醒时间" : new Date(next).toLocaleString("zh-CN", {
+      timeZone: "Asia/Shanghai", dateStyle: "medium", timeStyle: "short", hour12: false,
+    }) + "（北京时间）";
+    const due = next !== null && next <= now;
+    return `<article class="reminder-item">
+      <span class="reminder-icon">${reminderIcon(entry)}</span>
+      <div><strong>${escape(entry.title)}</strong>
+        <p>${escape([group, interval].filter(Boolean).join(" · "))}</p>
+        <p>提醒时间　${schedule}</p>
+        ${next === null ? "" : `<p class="reminder-timing" data-check-in-time="${next}" data-check-in-mode="${entry.reminderMode}">${checkInTiming(next, now, entry.reminderMode)}</p>`}
+        <a href="${escape(entry.url)}" target="_blank" rel="noopener noreferrer">打开站点 ↗</a>
+      </div>
+      ${actionButton("完成签到", "check-in", entry.id, due ? "" : "hidden", "primary-button compact")}
+    </article>`;
+  });
+  return modalShell("签到提醒", `<div class="reminder-list">${items.join("")}</div>`);
 }
 
 function reminderEmailField(recipient: ReminderRecipient = { email: "", types: ALL_REMINDER_EMAIL_TYPES }, autofocus = false): string {
@@ -533,7 +551,8 @@ function reminderHubModal(): string {
     : state.subscriptions.length
       ? `${state.subscriptions.filter((item) => subscriptionTiming(item).due).length} 个到期提醒 · 共 ${state.subscriptions.length} 个订阅`
       : "还没有添加订阅";
-  const checkInSummary = currentReminders().length ? `${currentReminders().length} 个项目待签到` : "当前没有待签到项目";
+  const total = configuredReminders().length;
+  const checkInSummary = total ? `${dueCheckInCount()} 个待签到 · 共 ${total} 个站点` : "还没有设置签到提醒";
   const emailSummary = !settings.storageReady
     ? "邮箱设置表尚未初始化"
     : settings.adminEmails.length
@@ -548,32 +567,33 @@ function reminderHubModal(): string {
     <article class="reminder-hub-item">
       <span class="reminder-icon" aria-hidden="true">✓</span>
       <div class="reminder-hub-copy"><strong>签到提醒</strong><p>${escape(checkInSummary)}</p></div>
-      ${actionButton("查看待签", "open-reminders", undefined, "", "primary-button compact")}
-    </article>
-    <article class="reminder-hub-item">
-      <span class="reminder-icon" aria-hidden="true">✉</span>
-      <div class="reminder-hub-copy"><strong>提醒邮箱</strong><p>${escape(emailSummary)}</p></div>
-      ${actionButton("设置邮箱", "open-reminder-settings", undefined, "", "primary-button compact")}
+      ${actionButton("查看签到", "open-reminders", undefined, "", "primary-button compact")}
     </article>
     <article class="reminder-hub-item">
       <span class="reminder-icon" aria-hidden="true">☁</span>
       <div class="reminder-hub-copy"><strong>VPS 监控</strong><p>套餐补货和涨价邮件提醒</p></div>
       ${actionButton("管理监控", "open-vps-stock", undefined, "", "primary-button compact")}
     </article>
+    <article class="reminder-hub-item">
+      <span class="reminder-icon" aria-hidden="true">✉</span>
+      <div class="reminder-hub-copy"><strong>提醒邮箱</strong><p>${escape(emailSummary)}</p></div>
+      ${actionButton("设置邮箱", "open-reminder-settings", undefined, "", "primary-button compact")}
+    </article>
   </div>`);
 }
 
-function currentReminders(): Reminder[] {
-  if (!state.navigation) return [];
-  const navigation = state.navigation;
-  return navigation.entries.filter((entry) => entry.nextReminderAt !== null && entry.nextReminderAt <= Date.now())
-    .map((entry) => ({ ...entry, categoryName: navigation.categories.find((category) => category.id === entry.categoryId)?.name ?? "", overdue: isOverdue(entry.nextReminderAt, Date.now(), entry.reminderMode) }))
-    .sort((a, b) => (a.nextReminderAt ?? 0) - (b.nextReminderAt ?? 0));
+function configuredReminders(): Entry[] {
+  return state.navigation?.entries.filter((entry) => entry.reminderIntervalDays !== null || entry.nextReminderAt !== null) ?? [];
+}
+
+function dueCheckInCount(): number {
+  const now = Date.now();
+  return configuredReminders().filter((entry) => entry.nextReminderAt !== null && entry.nextReminderAt <= now).length;
 }
 
 function reminderCount(): number {
   if (reminderLoadError) return 0;
-  return currentReminders().length + state.subscriptions.filter((subscription) => subscriptionTiming(subscription).due).length;
+  return dueCheckInCount() + state.subscriptions.filter((subscription) => subscriptionTiming(subscription).due).length;
 }
 
 function reminderLabel(): string {
@@ -1838,7 +1858,11 @@ window.setInterval(() => {
     element.className = `subscription-status is-${status.tone}`;
   });
   app.querySelectorAll<HTMLElement>("[data-check-in-time]").forEach((element) => {
-    element.textContent = checkInTiming(Number(element.dataset.checkInTime), Date.now(), element.dataset.checkInMode === "calendar" ? "calendar" : "elapsed");
+    const next = Number(element.dataset.checkInTime);
+    const now = Date.now();
+    const button = element.closest(".reminder-item")?.querySelector<HTMLButtonElement>('[data-action="check-in"]');
+    if (button) button.hidden = next > now;
+    element.textContent = checkInTiming(next, now, element.dataset.checkInMode === "calendar" ? "calendar" : "elapsed");
   });
   refreshReminderButton();
 }, 60_000);
