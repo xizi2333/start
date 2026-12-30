@@ -1,24 +1,46 @@
-import "./styles.css";
 import "./file-transfer.css";
 import { themeToggleMarkup } from "./appearance";
+import { uiIcon } from "./ui-icons";
 import { api, ApiError } from "./api";
 import type { TransferFile, TransferList, TransferStatus } from "./file-transfer-shared";
 import { filesFromDrop, transferApi, transferPath, uploadTransfer, type UploadDestination } from "./file-transfer-upload";
 
 const root = document.querySelector<HTMLElement>("#files-app")!;
 root.innerHTML = `
-  <header class="files-header">
-    <div><a href="/admin" class="header-link">← 返回导航管理</a><h1>文件传输</h1></div>
-    <nav aria-label="管理工具">
-      <a class="header-link" href="/admin/textdisk/">文本云盘</a>
-      <a class="header-link" href="/admin/images/">个人图床</a>
-    </nav>
-    ${themeToggleMarkup()}
+  <header class="tool-header">
+    <div class="tool-header-inner">
+      <div class="tool-brand">
+        <a href="/admin" class="tool-back" aria-label="返回导航管理">${uiIcon("arrowLeft", 16)}<span>导航管理</span></a>
+        <span class="tool-sep" aria-hidden="true">/</span>
+        <div class="tool-title"><span class="tool-title-icon" aria-hidden="true">${uiIcon("transfer", 17)}</span><h1>文件传输</h1></div>
+      </div>
+      <nav class="tool-nav" aria-label="管理工具">
+        <div class="tool-nav-links">
+          <a href="/admin/textdisk/">${uiIcon("fileText", 15)}<span>文本云盘</span></a>
+          <a href="/admin/images/">${uiIcon("image", 15)}<span>个人图床</span></a>
+          <a href="/admin/files/" aria-current="page">${uiIcon("transfer", 15)}<span>文件传输</span></a>
+        </div>
+        <div class="appearance-controls">${themeToggleMarkup()}</div>
+      </nav>
+    </div>
   </header>
   <main class="files-main">
     <section class="files-panel files-upload" aria-labelledby="files-upload-title">
-      <div class="files-heading"><h2 id="files-upload-title">上传文件</h2><span id="files-usage"></span></div>
-      <button id="files-drop" type="button" class="files-drop"><strong>选择或拖入文件</strong><span>保留原件 · 单文件最多 5 GiB</span></button>
+      <div class="files-heading">
+        <div>
+          <h2 id="files-upload-title">上传文件</h2>
+          <p class="files-subtitle">保留原件 · 支持断点续传 · 单文件最多 5 GiB</p>
+        </div>
+        <div id="files-usage-wrap" class="storage-meter" hidden>
+          <div class="storage-meter-label"><span id="files-usage"></span><span id="files-usage-pct"></span></div>
+          <div class="storage-meter-track"><div id="files-usage-fill" class="storage-meter-fill"></div></div>
+        </div>
+      </div>
+      <button id="files-drop" type="button" class="files-drop">
+        <span class="drop-icon" aria-hidden="true">${uiIcon("upload", 22)}</span>
+        <strong>选择或拖入文件</strong>
+        <span>上传文件夹请先打包为 ZIP 压缩包</span>
+      </button>
       <p id="files-upload-notice" class="files-status files-danger" role="alert" hidden></p>
       <input id="files-picker" type="file" multiple hidden>
       <input id="files-resume-picker" type="file" hidden>
@@ -29,21 +51,26 @@ root.innerHTML = `
       <ol id="files-queue" class="files-queue"></ol>
     </section>
     <section class="files-panel" aria-labelledby="files-list-title">
-      <div class="files-heading"><h2 id="files-list-title">我的文件</h2></div>
+      <div class="files-heading">
+        <h2 id="files-list-title">我的文件</h2>
+        <p id="files-status" class="files-status" role="status"></p>
+      </div>
       <form id="files-filters" class="files-filters">
-        <label>名称<input name="q" maxlength="200" type="search" placeholder="搜索文件"></label>
+        <label>名称<input name="q" maxlength="200" type="search" placeholder="搜索文件名称"></label>
         <label>分组<select name="folder"><option value="">全部分组</option><option value="folder:">未分组</option></select></label>
         <label>状态<select name="filter"><option value="all">全部状态</option><option value="temporary">临时</option><option value="permanent">长期</option><option value="uploading">待续传</option></select></label>
-        <button type="submit" class="secondary-button">查询 / 刷新</button>
+        <button type="submit" class="primary-button">${uiIcon("search", 15)}<span>查询 / 刷新</span></button>
       </form>
-      <p id="files-status" class="files-status" role="status"></p>
       <ul id="files-list" class="files-list"></ul>
       <button id="files-more" class="secondary-button" type="button" hidden>加载更多</button>
     </section>
   </main>
   <datalist id="files-groups"></datalist>
   <dialog id="files-dialog" class="files-dialog" aria-labelledby="files-edit-title">
-    <div class="files-heading"><h2 id="files-edit-title">管理文件</h2><button id="files-close" type="button" class="secondary-button">关闭</button></div>
+    <div class="files-dialog-heading">
+      <h2 id="files-edit-title">管理与分享</h2>
+      <button id="files-close" type="button" class="modal-close" aria-label="关闭">${uiIcon("close", 17)}</button>
+    </div>
     <form id="files-edit" class="files-edit">
       <label>文件名<input name="name" maxlength="200" required></label>
       <label>分组<input name="folder" maxlength="80" list="files-groups"></label>
@@ -51,15 +78,18 @@ root.innerHTML = `
       <button class="primary-button" type="submit">保存文件信息</button>
     </form>
     <div class="files-share">
-      <h3>下载链接</h3>
+      <h3>${uiIcon("link", 15)}<span>下载链接</span></h3>
       <label>有效期<select id="files-share-duration"><option value="1">1 小时</option><option value="24" selected>24 小时</option><option value="168">7 天</option></select></label>
       <div class="files-actions">
         <button id="files-share-create" type="button" class="secondary-button">生成链接</button>
-        <button id="files-share-revoke" type="button" class="secondary-button" hidden>撤回链接</button>
+        <button id="files-share-revoke" type="button" class="danger-control" hidden>撤回链接</button>
       </div>
       <div id="files-share-current" hidden>
         <label>取件地址<input id="files-share-link" readonly></label>
-        <div class="files-actions"><button id="files-share-copy" type="button" class="secondary-button">复制链接</button><span id="files-share-expiry"></span></div>
+        <div class="files-actions">
+          <button id="files-share-copy" type="button" class="secondary-button">${uiIcon("copy", 14)}<span>复制链接</span></button>
+          <span id="files-share-expiry" class="tabular-nums"></span>
+        </div>
       </div>
     </div>
     <p id="files-dialog-status" class="files-status" role="status"></p>
@@ -101,24 +131,49 @@ function size(bytes: number) {
   return `${Number((bytes / unit).toFixed(2))} ${label}`;
 }
 
-function fileState(file: TransferFile) {
-  if (file.state === "uploading") return "待续传";
-  if (file.state === "deleting") return "待清理";
-  if (file.expiresAt !== null && file.expiresAt <= Date.now()) return "已过期";
-  return file.permanent ? "长期保存" : `到期 ${date(file.expiresAt!)}`;
+function fileState(file: TransferFile): { label: string; tone: string } {
+  if (file.state === "uploading") return { label: "待续传", tone: "warning" };
+  if (file.state === "deleting") return { label: "待清理", tone: "danger" };
+  if (file.expiresAt !== null && file.expiresAt <= Date.now()) return { label: "已过期", tone: "danger" };
+  return file.permanent ? { label: "长期保存", tone: "accent" } : { label: `到期 ${date(file.expiresAt!)}`, tone: "neutral" };
+}
+
+function renderUsage(usedBytes: number, limitBytes: number) {
+  const wrap = element("#files-usage-wrap");
+  if (!Number.isFinite(usedBytes) || !Number.isFinite(limitBytes) || limitBytes <= 0) return;
+  const pct = Math.min(100, Math.max(0, (usedBytes / limitBytes) * 100));
+  element("#files-usage").textContent = `${size(usedBytes)} / ${size(limitBytes)}`;
+  element("#files-usage-pct").textContent = `${pct.toFixed(0)}%`;
+  const fill = element("#files-usage-fill");
+  fill.style.width = `${pct.toFixed(1)}%`;
+  fill.classList.toggle("is-warning", pct >= 80 && pct < 95);
+  fill.classList.toggle("is-danger", pct >= 95);
+  wrap.hidden = false;
 }
 
 function renderFiles() {
   list.innerHTML = files.length ? files.map((file) => {
     const ready = file.state === "ready" && (file.expiresAt === null || file.expiresAt > Date.now());
+    const stateBadge = fileState(file);
     return `<li class="file-row" data-file-id="${escape(file.id)}">
-      <div class="file-description"><strong>${escape(file.name)}</strong><span>${escape(file.folder || "未分组")} · ${size(file.size)} · ${escape(fileState(file))}${file.shareUrl ? " · 已分享" : ""}</span></div>
+      <div class="file-main">
+        <span class="file-icon" aria-hidden="true">${uiIcon("file", 18)}</span>
+        <div class="file-description">
+          <strong>${escape(file.name)}</strong>
+          <div class="file-meta">
+            <span class="tabular-nums">${escape(file.folder || "未分组")} · ${size(file.size)}</span>
+            <span class="file-badge is-${stateBadge.tone}">${escape(stateBadge.label)}</span>
+            ${file.shareUrl ? '<span class="file-badge is-shared">已分享</span>' : ""}
+          </div>
+        </div>
+      </div>
       <div class="files-actions">
-        ${ready ? `<a class="secondary-button" href="${transferPath(escape(file.id))}/download">下载</a><button class="secondary-button" data-action="edit">管理 / 分享</button>` : ""}
-        ${file.state === "uploading" ? '<button class="secondary-button" data-action="resume">选择原文件续传</button>' : ""}
-        <button class="secondary-button files-danger" data-action="delete">${file.state === "uploading" ? "取消任务" : file.state === "deleting" ? "重试清理" : "删除"}</button>
-      </div></li>`;
-  }).join("") : '<li class="files-empty">暂无符合条件的文件。</li>';
+        ${ready ? `<a class="secondary-button" href="${transferPath(escape(file.id))}/download">${uiIcon("download", 14)}<span>下载</span></a><button type="button" class="secondary-button" data-action="edit">管理 / 分享</button>` : ""}
+        ${file.state === "uploading" ? '<button type="button" class="secondary-button" data-action="resume">选择原文件续传</button>' : ""}
+        <button type="button" class="danger-control" data-action="delete">${file.state === "uploading" ? "取消任务" : file.state === "deleting" ? "重试清理" : "删除"}</button>
+      </div>
+    </li>`;
+  }).join("") : '<li class="files-empty"><strong>暂无符合条件的文件</strong><span>可通过上方区域上传文件或调整筛选条件。</span></li>';
   more.hidden = !cursor;
 }
 
@@ -143,7 +198,7 @@ async function load(append = false) {
     folder.replaceChildren(new Option("全部分组", ""), new Option("未分组", "folder:"), ...groups.map((name) => new Option(name, `folder:${name}`)));
     folder.value = selected;
     element<HTMLDataListElement>("#files-groups").replaceChildren(...groups.map((name) => new Option(name, name)));
-    element("#files-usage").textContent = `已用 ${size(data.usedBytes)} / ${size(data.limitBytes)}`;
+    renderUsage(data.usedBytes, data.limitBytes);
     renderFiles();
     status.textContent = `已显示 ${files.length} 个文件`;
   } catch (caught) {
@@ -153,7 +208,9 @@ async function load(append = false) {
       return;
     }
     status.textContent = message(caught);
-  } finally { if (request === generation) more.disabled = false; }
+  } finally {
+    if (request === generation) more.disabled = false;
+  }
 }
 
 function uploadRow(file: File) {
