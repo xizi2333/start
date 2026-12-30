@@ -243,8 +243,8 @@ function navigationShell(content: string, admin = false): string {
     ? `<div class="header-actions">
          <a href="/" class="header-link" title="查看访客公开导航">${uiIcon("globe", 16)}<span>访客页</span></a>
          <a href="/admin/textdisk/" class="header-link">${uiIcon("fileText", 16)}<span>文本云盘</span></a>
-         <a href="/admin/images/" class="header-link">${uiIcon("image", 16)}<span>个人图床</span></a>
          <a href="/admin/files/" class="header-link">${uiIcon("transfer", 16)}<span>文件传输</span></a>
+         <a href="/admin/images/" class="header-link">${uiIcon("image", 16)}<span>个人图床</span></a>
          <span class="header-divider" aria-hidden="true"></span>
          <button class="header-action ${state.isManaging ? "is-active" : ""}" type="button" data-action="toggle-manage">${uiIcon("sliders", 16)}<span>${state.isManaging ? "完成整理" : "整理导航"}</span></button>
          <button class="header-reminder" type="button" data-action="open-reminder-hub" aria-busy="${reminderLoading}">${reminderLabel()}</button>
@@ -289,7 +289,7 @@ function reminderIcon(entry: Entry): string {
 
 function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string {
   const privateNote = showPrivateNote ? entry.privateNote : null;
-  const notes = privateNote ? `<span class="card-note-row"><span class="card-private-note">私密：${escape(privateNote)}</span></span>` : "";
+  const notes = privateNote ? `<span class="card-note-row"><span class="card-private-note" title="${escape(privateNote)}">${escape(privateNote)}</span></span>` : "";
   const controls = managing
     ? `<div class="card-controls" aria-label="${escape(entry.title)} 的管理操作">
          <div class="card-controls-meta"><span class="visibility ${entry.visibility}">${entry.visibility === "public" ? "公开" : "私密"}</span>
@@ -300,10 +300,13 @@ function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string
        </div>`
     : "";
   return `<article data-entry-id="${entry.id}" class="nav-card ${managing ? "is-managing is-draggable" : ""}"${managing ? ` draggable="true" data-drag-kind="entry" data-drag-id="${entry.id}" data-drag-category-id="${entry.categoryId}"` : ""}>
-    <a class="nav-card-link" href="${escape(entry.url)}" target="_blank" rel="noopener noreferrer" draggable="false">
+    <a class="nav-card-link${privateNote ? " has-note" : ""}" href="${escape(entry.url)}" target="_blank" rel="noopener noreferrer" draggable="false">
       ${uiIcon("arrowUpRight", 15, "card-external")}
-      ${cardIcon(entry)}
-      <span class="card-content"><strong class="card-title">${escape(entry.title)}</strong>${entryTags(entry)}${notes}</span>
+      <span class="card-main">
+        ${cardIcon(entry)}
+        <span class="card-content"><strong class="card-title" title="${escape(entry.title)}">${escape(entry.title)}</strong>${entryTags(entry)}</span>
+      </span>
+      ${notes}
     </a>
     ${controls}
   </article>`;
@@ -358,18 +361,21 @@ function searchPlaceholder(): string {
 function categoryTools(category: Category | undefined, subcategory: Subcategory | undefined): string {
   if (!state.isManaging) return "";
   if (!category) return `<div class="manage-toolbar"><p>从分类开始整理你的导航。</p>${actionButton("新建分类", "new-category", undefined, "", "primary-button")}</div>`;
+  const subcategoryHasEntries = subcategory ? state.navigation?.entries.some((entry) => entry.categoryId === subcategory.categoryId && entry.subcategory === subcategory.name) : false;
+  const categoryHasEntries = state.navigation?.entries.some((entry) => entry.categoryId === category.id) ?? false;
   return `<div class="manage-toolbar">
-    <div><span class="toolbar-label">正在管理</span><strong>${escape(category.name)}</strong><span class="visibility ${category.visibility}">${category.visibility === "public" ? "公开" : "私密"}</span></div>
+    <div class="toolbar-context"><span class="toolbar-label">正在管理</span><strong>${escape(category.name)}</strong><span class="visibility ${category.visibility}">${category.visibility === "public" ? "公开" : "私密"}</span></div>
     <div class="toolbar-actions">
       ${actionButton("添加站点", "new-entry", undefined, "", "primary-button")}
       <div class="batch-toolbar">${actionButton(allVisibleSelected() ? "取消全选" : "全选", "toggle-select-visible", undefined, visibleEntries().length ? "" : "disabled")}<span id="selected-count" aria-live="polite">已选 ${selectedEntries.size} 项</span>${actionButton("批量整理", "open-batch", undefined, selectedEntries.size ? "" : "disabled", "primary-button")}</div>
-      ${actionButton("新建分类", "new-category")}
+      <span class="toolbar-sep" aria-hidden="true"></span>
       ${actionButton("新建子分类", "new-subcategory")}
       ${subcategory ? actionButton("编辑子分类", "edit-subcategory", subcategory.id) : ""}
-      ${subcategory ? actionButton("删除子分类", "delete-subcategory", subcategory.id,
-        state.navigation?.entries.some((entry) => entry.categoryId === subcategory.categoryId && entry.subcategory === subcategory.name) ? 'disabled title="请先移动或删除组内站点"' : "", "danger-control") : ""}
+      ${subcategory ? actionButton("删除子分类", "delete-subcategory", subcategory.id, subcategoryHasEntries ? 'disabled title="请先移动或删除组内站点"' : "", "danger-control") : ""}
+      <span class="toolbar-sep" aria-hidden="true"></span>
+      ${actionButton("新建分类", "new-category")}
       ${actionButton("编辑分类", "edit-category", category.id)}
-      ${actionButton("删除分类", "delete-category", category.id, "", "danger-control")}
+      ${actionButton("删除分类", "delete-category", category.id, categoryHasEntries ? 'disabled title="请先移动或删除分类内站点"' : "", "danger-control")}
     </div>
   </div>`;
 }
@@ -852,7 +858,7 @@ function renderLogin() {
   state.subscriptions = [];
   state.reminderSettings = { adminEmail: null, adminEmails: [], recipients: [], deliveryConfigured: false, storageReady: true };
   state.isManaging = false;
-  app.innerHTML = navigationShell(`<section class="auth-shell"><form id="login-form" class="auth-card"><div class="auth-card-head"><span class="auth-card-icon" aria-hidden="true">${uiIcon("lock", 22)}</span><p class="eyebrow">ADMIN ONLY</p><h1>管理员登录</h1><p class="auth-card-desc">输入管理员密码以管理导航、提醒与私有文件。</p></div><label for="admin-password">管理员密码<div class="password-field"><input id="admin-password" name="password" required type="password" autocomplete="current-password" placeholder="请输入密码" autofocus /><button type="button" class="password-toggle" data-toggle-password aria-label="显示密码" aria-pressed="false" title="显示密码">${uiIcon("eye", 17)}</button></div></label><button class="primary-button" type="submit">登录</button><a class="quiet-link" href="/">返回公开导航</a></form></section>`);
+  app.innerHTML = navigationShell(`<section class="auth-shell"><form id="login-form" class="auth-card"><div class="auth-card-head"><div class="auth-card-title"><span class="auth-card-icon" aria-hidden="true">${uiIcon("lock", 20)}</span><h1>管理员登录</h1></div><a class="quiet-link" href="/">返回访客页</a></div><div class="auth-input-row"><label class="sr-only" for="admin-password">请输入密码</label><div class="password-field"><input id="admin-password" name="password" required type="password" autocomplete="current-password" placeholder="请输入密码" autofocus /><button type="button" class="password-toggle" data-toggle-password aria-label="显示密码" aria-pressed="false" title="显示密码">${uiIcon("eye", 17)}</button></div><button class="primary-button" type="submit">登录</button></div></form></section>`);
   const passwordInput = app.querySelector<HTMLInputElement>("#admin-password");
   const passwordToggle = app.querySelector<HTMLButtonElement>("[data-toggle-password]");
   passwordToggle?.addEventListener("click", () => {

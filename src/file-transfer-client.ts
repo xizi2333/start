@@ -17,8 +17,8 @@ root.innerHTML = `
       <nav class="tool-nav" aria-label="管理工具">
         <div class="tool-nav-links">
           <a href="/admin/textdisk/">${uiIcon("fileText", 15)}<span>文本云盘</span></a>
-          <a href="/admin/images/">${uiIcon("image", 15)}<span>个人图床</span></a>
           <a href="/admin/files/" aria-current="page">${uiIcon("transfer", 15)}<span>文件传输</span></a>
+          <a href="/admin/images/">${uiIcon("image", 15)}<span>个人图床</span></a>
         </div>
         <div class="appearance-controls">${themeToggleMarkup()}</div>
       </nav>
@@ -29,25 +29,29 @@ root.innerHTML = `
       <div class="files-heading">
         <div>
           <h2 id="files-upload-title">上传文件</h2>
-          <p class="files-subtitle">保留原件 · 支持断点续传 · 单文件最多 5 GiB</p>
+          <p class="files-subtitle">保留原件 · 断点续传 · 单文件 ≤ 5 GiB</p>
         </div>
         <div id="files-usage-wrap" class="storage-meter" hidden>
           <div class="storage-meter-label"><span id="files-usage"></span><span id="files-usage-pct"></span></div>
           <div class="storage-meter-track"><div id="files-usage-fill" class="storage-meter-fill"></div></div>
         </div>
       </div>
-      <button id="files-drop" type="button" class="files-drop">
-        <span class="drop-icon" aria-hidden="true">${uiIcon("upload", 22)}</span>
-        <strong>选择或拖入文件</strong>
-        <span>上传文件夹请先打包为 ZIP 压缩包</span>
-      </button>
+      <div class="files-upload-layout">
+        <button id="files-drop" type="button" class="files-drop">
+          <span class="drop-icon" aria-hidden="true">${uiIcon("upload", 22)}</span>
+          <span class="drop-copy">
+            <strong>选择或拖入文件</strong>
+            <span>文件夹请先打包为 ZIP 上传</span>
+          </span>
+        </button>
+        <div class="files-options">
+          <label>分组<input id="files-folder" maxlength="80" list="files-groups" placeholder="未分组"></label>
+          <label>保留期限<select id="files-retention"><option value="temporary">上传完成后 7 天</option><option value="permanent">长期保存</option></select></label>
+        </div>
+      </div>
       <p id="files-upload-notice" class="files-status files-danger" role="alert" hidden></p>
       <input id="files-picker" type="file" multiple hidden>
       <input id="files-resume-picker" type="file" hidden>
-      <div class="files-options">
-        <label>分组<input id="files-folder" maxlength="80" list="files-groups" placeholder="未分组"></label>
-        <label>保留期限<select id="files-retention"><option value="temporary">上传完成后 7 天</option><option value="permanent">长期保存</option></select></label>
-      </div>
       <ol id="files-queue" class="files-queue"></ol>
     </section>
     <section class="files-panel" aria-labelledby="files-list-title">

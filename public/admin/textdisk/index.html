@@ -641,29 +641,34 @@ button { cursor: pointer; }
 /* ===== EMPTY STATE ===== */
 #empty-state {
   flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 32px 24px;
+}
+.empty-card {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 40px 24px;
-  text-align: center;
-  color: var(--muted);
+  gap: 18px;
+  padding: 22px 26px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
 }
 #empty-state .empty-icon {
   display: grid;
   place-items: center;
-  width: 60px;
-  height: 60px;
-  border-radius: 16px;
+  width: 52px;
+  height: 52px;
+  flex-shrink: 0;
+  border-radius: 14px;
   color: var(--accent);
   background: var(--accent-soft);
   border: 1px solid var(--accent-border);
-  margin-bottom: 4px;
 }
-#empty-state h3 { font-size: 18px; font-weight: 700; color: var(--text); }
-#empty-state p { font-size: 13px; max-width: 340px; line-height: 1.65; }
-#empty-state .empty-cta { margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.empty-body { display: grid; gap: 12px; text-align: left; }
+#empty-state h3 { font-size: 17px; font-weight: 700; color: var(--text); }
+#empty-state .empty-cta { display: flex; gap: 10px; flex-wrap: wrap; }
 
 /* ===== SHARE PANEL ===== */
 #share-panel {
@@ -923,6 +928,8 @@ button { cursor: pointer; }
 }
 
 @media (max-width: 560px) {
+  .empty-card { flex-direction: column; text-align: center; }
+  .empty-body { justify-items: center; text-align: center; }
   .input-group { flex-direction: column; }
   .input-group input, .input-group .btn-primary { width: 100%; }
   .tree-list.nested { padding-left: 12px; }
@@ -961,13 +968,13 @@ button { cursor: pointer; }
         <svg class="ui-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
         <span>文本云盘</span>
       </a>
-      <a class="nav-btn" href="/admin/images/" title="个人图床">
-        <svg class="ui-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-5-5-7 7"/></svg>
-        <span>个人图床</span>
-      </a>
       <a class="nav-btn" href="/admin/files/" title="文件传输">
         <svg class="ui-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 16V4m0 0L3 8m4-4 4 4M17 8v12m0 0 4-4m-4 4-4-4"/></svg>
         <span>文件传输</span>
+      </a>
+      <a class="nav-btn" href="/admin/images/" title="个人图床">
+        <svg class="ui-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-5-5-7 7"/></svg>
+        <span>个人图床</span>
       </a>
     </div>
     <div class="theme-segmented" role="radiogroup" aria-label="主题模式">
@@ -1025,20 +1032,23 @@ button { cursor: pointer; }
   <main id="content-area">
     <!-- EMPTY STATE -->
     <div id="empty-state">
-      <div class="empty-icon" aria-hidden="true">
-        <svg class="ui-icon" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
-      </div>
-      <h3>选择或新建文件开始编辑</h3>
-      <p>从左侧文件列表点击文件，或点击下方按钮创建一个新的文本文件或文件夹。</p>
-      <div class="empty-cta">
-        <button class="btn-primary" type="button" onclick="showNewFileModal('')">
-          <svg class="ui-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-          <span>新建文件</span>
-        </button>
-        <button class="btn btn-secondary" type="button" onclick="showNewFolderModal('')">
-          <svg class="ui-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5Z"/></svg>
-          <span>新建文件夹</span>
-        </button>
+      <div class="empty-card">
+        <div class="empty-icon" aria-hidden="true">
+          <svg class="ui-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
+        </div>
+        <div class="empty-body">
+          <h3>选择或新建文件</h3>
+          <div class="empty-cta">
+            <button class="btn-primary" type="button" onclick="showNewFileModal('')">
+              <svg class="ui-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              <span>新建文件</span>
+            </button>
+            <button class="btn btn-secondary" type="button" onclick="showNewFolderModal('')">
+              <svg class="ui-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5Z"/></svg>
+              <span>新建文件夹</span>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
 

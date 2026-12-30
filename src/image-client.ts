@@ -20,8 +20,8 @@ root.innerHTML = `<header class="tool-header">
     <nav class="tool-nav" aria-label="管理工具">
       <div class="tool-nav-links">
         <a href="/admin/textdisk/">${uiIcon("fileText", 15)}<span>文本云盘</span></a>
-        <a href="/admin/images/" aria-current="page">${uiIcon("image", 15)}<span>个人图床</span></a>
         <a href="/admin/files/">${uiIcon("transfer", 15)}<span>文件传输</span></a>
+        <a href="/admin/images/" aria-current="page">${uiIcon("image", 15)}<span>个人图床</span></a>
       </div>
       <div class="appearance-controls">${themeToggleMarkup()}</div>
     </nav>
@@ -32,23 +32,27 @@ root.innerHTML = `<header class="tool-header">
     <div class="panel-heading">
       <div>
         <h2 id="upload-title">上传图片</h2>
-        <p class="panel-subtitle">默认私密 · PNG / JPEG / GIF / WebP / ICO · 单张上限 10 MB</p>
+        <p class="panel-subtitle">默认私密 · PNG / JPEG / GIF / WebP / ICO · 单张 ≤ 10 MB</p>
       </div>
       <div id="image-usage-wrap" class="storage-meter" hidden>
         <div class="storage-meter-label"><span id="image-usage"></span><span id="image-usage-pct"></span></div>
         <div class="storage-meter-track"><div id="image-usage-fill" class="storage-meter-fill"></div></div>
       </div>
     </div>
-    <div id="drop-zone" tabindex="0" role="button" aria-label="选择或拖拽图片上传">
-      <span class="drop-icon" aria-hidden="true">${uiIcon("upload", 22)}</span>
-      <strong>拖拽图片到这里，或点击选择</strong>
-      <span>支持直接粘贴剪贴板图片 · 每批最多 20 张</span>
+    <div class="upload-layout">
+      <div id="drop-zone" tabindex="0" role="button" aria-label="选择或拖拽图片上传">
+        <span class="drop-icon" aria-hidden="true">${uiIcon("upload", 22)}</span>
+        <div class="drop-copy">
+          <strong>拖拽或点击选择图片</strong>
+          <span>支持粘贴剪贴板 · 单批最多 20 张</span>
+        </div>
+      </div>
+      <div class="upload-options">
+        <label>上传分组<input id="upload-folder" maxlength="80" placeholder="例如：生活、图标"></label>
+        <label class="check"><input id="icon-mode" type="checkbox"><span>生成图标（256px WebP）</span></label>
+      </div>
     </div>
     <input id="image-files" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/x-icon,.ico" multiple hidden>
-    <div class="upload-options">
-      <label>上传分组<input id="upload-folder" maxlength="80" placeholder="例如：生活、图标"></label>
-      <label class="check"><input id="icon-mode" type="checkbox"><span>生成图标（缩放至 256px WebP）</span></label>
-    </div>
     <ol id="upload-log" aria-live="polite"></ol>
     <button id="retry-uploads" type="button" class="secondary-button" hidden>${uiIcon("refresh", 14)}<span>重试失败图片</span></button>
   </section>

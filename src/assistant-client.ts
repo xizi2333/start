@@ -3,7 +3,7 @@ import { api, ApiError } from "./api";
 import { uiIcon } from "./ui-icons";
 import { ASSISTANT_HISTORY_ANSWER_LIMIT, ASSISTANT_HISTORY_LIMIT, ASSISTANT_QUESTION_LIMIT, type AssistantReply, type AssistantRequest } from "./shared";
 
-const avatar = `<span class="assistant-avatar" aria-hidden="true">${uiIcon("sparkles", 20)}</span>`;
+const avatar = `<span class="assistant-avatar" aria-hidden="true">${uiIcon("sparkles", 22)}</span>`;
 
 export function mountAssistant(onSessionExpired: () => void) {
   const root = document.createElement("aside");
