@@ -49,7 +49,7 @@ root.innerHTML = `<header class="tool-header">
       </div>
       <div class="upload-options">
         <label>上传分组<input id="upload-folder" maxlength="80" placeholder="例如：生活、图标"></label>
-        <label class="check"><input id="icon-mode" type="checkbox"><span>生成图标（256px WebP）</span></label>
+        <div class="option-field"><span class="option-label">图标模式</span><label class="check check-box"><input id="icon-mode" type="checkbox"><span>生成图标（256px WebP）</span></label></div>
       </div>
     </div>
     <input id="image-files" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/x-icon,.ico" multiple hidden>

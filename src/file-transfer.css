@@ -107,7 +107,7 @@
 }
 .files-upload .files-heading { align-items: flex-start; min-height: 52px; }
 .files-panel:not(.files-upload) { min-height: 360px; }
-.files-heading .storage-meter { visibility: hidden; }
+.files-heading .storage-meter { width: 240px; visibility: hidden; }
 .files-heading .storage-meter.is-ready { visibility: visible; }
 .files-heading h2 { margin: 0; color: var(--text); font-size: 18px; font-weight: 700; letter-spacing: -.015em; }
 .files-subtitle { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
@@ -146,7 +146,7 @@
   background: var(--accent-soft);
   border: 1px solid var(--accent-border);
 }
-.drop-copy { display: grid; gap: 4px; min-width: 0; }
+.drop-copy { display: grid; gap: 4px; width: 224px; min-width: 0; }
 .files-drop strong { font-size: 15px; font-weight: 700; }
 .files-drop span { color: var(--muted); font-size: 13px; }
 .files-drop:hover:not(:disabled), .files-drop.is-over {
@@ -158,7 +158,9 @@
 
 .files-options {
   display: grid;
-  align-content: center;
+  grid-template-rows: 1fr 1fr;
+  align-content: stretch;
+  align-items: start;
   gap: 12px;
   padding: 14px 16px;
   border: 1px solid var(--border);
@@ -327,7 +329,9 @@
 /* Responsive */
 @media (max-width: 860px) {
   .files-upload-layout { grid-template-columns: 1fr; height: auto; }
+  .files-options { grid-template-rows: auto; }
   .files-drop { min-height: 120px; }
+  .drop-copy { width: auto; }
 }
 
 @media (max-width: 760px) {
