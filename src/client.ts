@@ -4,6 +4,7 @@ import { emojiPool, assignFallbackIcons } from "./icons";
 import { isImageIcon, iconFromLink, providerIconSite } from "./icon-url";
 import { browserSourceIcon, requestSiteIcon, siteIconPreview } from "./site-icon-client";
 import { appearance, currentLayout, layoutToggleMarkup, setAppearance, themeToggleMarkup } from "./appearance";
+import { uiIcon } from "./ui-icons";
 import { matchesEntryTag, parseTagInput } from "./tags";
 import { checkInTiming, renewalDate, subscriptionTiming } from "./reminder-display";
 import { matchingEntries } from "./url-matching";
@@ -99,7 +100,28 @@ document.addEventListener("keydown", (event) => {
   if (event.isComposing) return;
   const emoji = document.querySelector<HTMLElement>(".emoji-picker-dialog");
   const dialog = emoji ?? app.querySelector<HTMLElement>(".modal-card");
-  if (!dialog) return;
+  if (!dialog) {
+    if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const active = document.activeElement;
+      if (!(active instanceof HTMLElement && (active.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)))) {
+        const search = app.querySelector<HTMLInputElement>("#search-query");
+        if (search) {
+          event.preventDefault();
+          search.focus();
+          search.select();
+        }
+      }
+    } else if (event.key === "Escape") {
+      const search = app.querySelector<HTMLInputElement>("#search-query");
+      if (search && document.activeElement === search && state.internalSearchQuery) {
+        event.preventDefault();
+        state.internalSearchQuery = "";
+        search.value = "";
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    }
+    return;
+  }
   if (event.key === "Escape") {
     event.preventDefault();
     if (emoji) emoji.querySelector<HTMLButtonElement>(".emoji-picker-close")?.click();
@@ -207,6 +229,14 @@ function actionButton(label: string, action: string, id?: number, extra = "", cl
   return `<button class="${className}" type="button" data-action="${action}"${id ? ` data-id="${id}"` : ""} ${extra}>${label}</button>`;
 }
 
+function hostLabel(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./i, "");
+  } catch {
+    return "";
+  }
+}
+
 function navigationShell(content: string, admin = false): string {
   const adminTools = admin
     ? `<div class="header-actions"><a href="/" class="header-link">查看公开页</a>
@@ -216,9 +246,9 @@ function navigationShell(content: string, admin = false): string {
        <button class="header-link" type="button" data-action="open-feedback">访客留言</button>
        <button class="header-link" type="button" data-action="open-transfer">导入与备份</button>
        <button class="header-link" type="button" data-action="logout">退出</button></div>`
-    : `<a href="/#visitor-feedback" class="header-link header-feedback" data-open-feedback>留言建议</a>`;
+    : `<a href="/#visitor-feedback" class="header-link header-feedback" data-open-feedback>${uiIcon("message", 15)}<span>留言建议</span></a>`;
   const preferences = `<div class="appearance-controls">${themeToggleMarkup()}${layoutToggleMarkup()}</div>`;
-  return `<header class="site-header${admin ? " is-admin" : ""}"><a class="brand" href="/" aria-label="返回导航首页"><span class="brand-mark" aria-hidden="true">◆</span><span>个人导航</span></a><nav aria-label="页面操作">${preferences}${adminTools}</nav></header>${content}`;
+  return `<header class="site-header${admin ? " is-admin" : ""}"><a class="brand" href="${admin ? "/admin" : "/"}" aria-label="返回导航首页"><span class="brand-mark" aria-hidden="true">${uiIcon("brand", 18)}</span><span>个人导航</span>${admin ? '<span class="brand-badge">管理</span>' : ""}</a><nav aria-label="页面操作">${preferences}${adminTools}</nav></header>${content}`;
 }
 
 function selectedCategory(navigation: NavigationPayload): Category | undefined {
@@ -248,6 +278,7 @@ function reminderIcon(entry: Entry): string {
 function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string {
   const privateNote = showPrivateNote ? entry.privateNote : null;
   const notes = privateNote ? `<span class="card-note-row"><span class="card-private-note">私密：${escape(privateNote)}</span></span>` : "";
+  const host = hostLabel(entry.url);
   const controls = managing
     ? `<div class="card-controls" aria-label="${escape(entry.title)} 的管理操作">
          <div class="card-controls-meta"><span class="visibility ${entry.visibility}">${entry.visibility === "public" ? "公开" : "私密"}</span>
@@ -260,7 +291,7 @@ function card(entry: Entry, managing: boolean, showPrivateNote: boolean): string
   return `<article data-entry-id="${entry.id}" class="nav-card ${managing ? "is-managing is-draggable" : ""}"${managing ? ` draggable="true" data-drag-kind="entry" data-drag-id="${entry.id}" data-drag-category-id="${entry.categoryId}"` : ""}>
     <a class="nav-card-link" href="${escape(entry.url)}" target="_blank" rel="noopener noreferrer" draggable="false">
       ${cardIcon(entry)}
-      <span class="card-content"><strong class="card-title">${escape(entry.title)}</strong>${entryTags(entry)}${notes}</span>
+      <span class="card-content"><span class="card-title-row"><strong class="card-title">${escape(entry.title)}</strong>${uiIcon("arrowUpRight", 14, "card-external")}</span>${host ? `<span class="card-host">${escape(host)}</span>` : ""}${entryTags(entry)}${notes}</span>
     </a>
     ${controls}
   </article>`;
@@ -378,8 +409,12 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
       <form id="search-form" class="search-form">
         <label class="sr-only" for="search-engine">选择搜索引擎</label>
         <select id="search-engine" class="search-engine">${Object.entries(searchEngines).map(([engine, { label }]) => `<option value="${engine}"${engine === state.selectedEngine ? " selected" : ""}>${label}</option>`).join("")}</select>
-        <label class="sr-only" for="search-query">搜索关键词</label>
-        <input id="search-query" name="query" autocomplete="off" placeholder="${searchPlaceholder()}" value="${escape(state.internalSearchQuery)}" maxlength="200" />
+        <div class="search-input-wrap">
+          <label class="sr-only" for="search-query">搜索关键词</label>
+          <input id="search-query" name="query" autocomplete="off" placeholder="${searchPlaceholder()}" value="${escape(state.internalSearchQuery)}" maxlength="200" />
+          <kbd class="search-shortcut" aria-hidden="true"${state.internalSearchQuery ? " hidden" : ""}>/</kbd>
+          <button type="button" class="search-clear" data-clear-search aria-label="清空搜索"${state.internalSearchQuery ? "" : " hidden"}>${uiIcon("close", 15)}</button>
+        </div>
         <button class="primary-button search-submit" type="submit">搜索</button>
       </form>
       ${internalSearchPanel(navigation, admin)}
@@ -391,7 +426,7 @@ function navigationPage(navigation: NavigationPayload, admin: boolean): string {
 }
 
 function modalShell(title: string, content: string): string {
-  return `<div class="modal-backdrop" role="presentation"><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-heading"><div><h2 id="modal-title">${title}</h2></div>${actionButton("关闭", "close-modal", undefined, "aria-label=\"关闭\"", "modal-close")}</div>${content}</section></div>`;
+  return `<div class="modal-backdrop" role="presentation"><section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-heading"><div><h2 id="modal-title">${title}</h2></div>${actionButton(uiIcon("close", 18), "close-modal", undefined, "aria-label=\"关闭\"", "modal-close")}</div>${content}</section></div>`;
 }
 
 function categoryForm(): string {
@@ -788,7 +823,7 @@ function removeAssistant() {
 function renderFailure(caught: unknown) {
   removeAssistant();
   const message = caught instanceof Error ? caught.message : "页面暂时不可用。";
-  app.innerHTML = navigationShell(`<section class="empty-state page-state"><span class="empty-state-icon" aria-hidden="true">!</span><h1>暂时无法加载</h1><p>${escape(message)}</p><button class="primary-button" type="button" id="retry">重试</button></section>`);
+  app.innerHTML = navigationShell(`<section class="empty-state page-state"><span class="empty-state-icon" aria-hidden="true">${uiIcon("alertCircle", 24)}</span><h1>暂时无法加载</h1><p>${escape(message)}</p><button class="primary-button" type="button" id="retry">${uiIcon("refresh", 15)}<span>重试</span></button></section>`);
   document.querySelector("#retry")?.addEventListener("click", () => {
     if (location.pathname === "/admin") void renderAdmin();
     else void renderPublic();
@@ -803,7 +838,19 @@ function renderLogin() {
   state.subscriptions = [];
   state.reminderSettings = { adminEmail: null, adminEmails: [], recipients: [], deliveryConfigured: false, storageReady: true };
   state.isManaging = false;
-  app.innerHTML = navigationShell(`<section class="auth-shell"><form id="login-form" class="auth-card"><p class="eyebrow">ADMIN ONLY</p><h1>管理员登录</h1><label class="sr-only" for="admin-password">请输入密码</label><input id="admin-password" name="password" required type="password" autocomplete="current-password" placeholder="请输入密码" autofocus /><button class="primary-button" type="submit">登录</button><a class="quiet-link" href="/">返回公开导航</a></form></section>`);
+  app.innerHTML = navigationShell(`<section class="auth-shell"><form id="login-form" class="auth-card"><div class="auth-card-head"><span class="auth-card-icon" aria-hidden="true">${uiIcon("lock", 22)}</span><p class="eyebrow">ADMIN ONLY</p><h1>管理员登录</h1><p class="auth-card-desc">输入管理员密码以管理导航、提醒与私有文件。</p></div><label for="admin-password">管理员密码<div class="password-field"><input id="admin-password" name="password" required type="password" autocomplete="current-password" placeholder="请输入密码" autofocus /><button type="button" class="password-toggle" data-toggle-password aria-label="显示密码" aria-pressed="false" title="显示密码">${uiIcon("eye", 17)}</button></div></label><button class="primary-button" type="submit">登录</button><a class="quiet-link" href="/">返回公开导航</a></form></section>`);
+  const passwordInput = app.querySelector<HTMLInputElement>("#admin-password");
+  const passwordToggle = app.querySelector<HTMLButtonElement>("[data-toggle-password]");
+  passwordToggle?.addEventListener("click", () => {
+    if (!passwordInput) return;
+    const show = passwordInput.type === "password";
+    passwordInput.type = show ? "text" : "password";
+    passwordToggle.setAttribute("aria-pressed", String(show));
+    const label = show ? "隐藏密码" : "显示密码";
+    passwordToggle.setAttribute("aria-label", label);
+    passwordToggle.title = label;
+    passwordToggle.innerHTML = uiIcon(show ? "eyeOff" : "eye", 17);
+  });
   const loginForm = app.querySelector<HTMLFormElement>("#login-form");
   loginForm?.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -857,9 +904,25 @@ function bindNavigationEvents(admin: boolean) {
       } catch { if (state.selectedEngine === "internal" && state.internalSearchQuery === query) notice("拼音搜索暂时无法加载，仍可使用中文和网址搜索。", "error"); }
     }
   };
+  const clearSearch = app.querySelector<HTMLButtonElement>("[data-clear-search]");
+  const shortcutBadge = app.querySelector<HTMLElement>(".search-shortcut");
+  const syncSearchAffordance = () => {
+    const hasValue = Boolean(searchInput?.value);
+    if (clearSearch) clearSearch.hidden = !hasValue;
+    if (shortcutBadge) shortcutBadge.hidden = hasValue;
+  };
   searchInput?.addEventListener("input", () => {
     state.internalSearchQuery = searchInput.value;
+    syncSearchAffordance();
     if (state.selectedEngine === "internal") void updateSearchResults();
+  });
+  clearSearch?.addEventListener("click", () => {
+    if (!searchInput) return;
+    state.internalSearchQuery = "";
+    searchInput.value = "";
+    syncSearchAffordance();
+    if (state.selectedEngine === "internal") void updateSearchResults();
+    searchInput.focus();
   });
   app.querySelector<HTMLSelectElement>("#search-engine")?.addEventListener("change", (event) => {
     state.selectedEngine = (event.currentTarget as HTMLSelectElement).value as SearchEngine;
